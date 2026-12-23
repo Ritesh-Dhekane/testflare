@@ -44,3 +44,9 @@ export async function putFile(path: string, file: Blob): Promise<void> {
     throw new ApiError(data.error ?? 'error', data.message ?? 'Upload failed. Please try again.')
   }
 }
+
+// Where to go after signing in: only a path on this site (never another origin).
+export function nextPath(params: URLSearchParams) {
+  const next = params.get('next') ?? ''
+  return /^\/(?![/\\])/.test(next) ? next : '/'
+}
