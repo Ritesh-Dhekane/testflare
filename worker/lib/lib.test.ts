@@ -11,6 +11,7 @@ import {
 import { ApiError } from './errors'
 import { subscriptionState, trialPeriod, TRIAL_DAYS } from './subscription'
 import { MAX_ATTEMPTS, newCode, rowProblem } from './verification'
+import { profileFromClaims } from './google'
 import * as v from './validate'
 
 describe('passwords', () => {
@@ -88,5 +89,33 @@ describe('email verification', () => {
     expect(rowProblem({ expires_at: now + 1, attempts: 0 }, now)).toBeNull()
     expect(rowProblem({ expires_at: now, attempts: 0 }, now)).toMatch(/expired/)
     expect(rowProblem({ expires_at: now + 1, attempts: MAX_ATTEMPTS }, now)).toMatch(/Too many/)
+  })
+})
+
+describe('google id token claims', () => {
+  const now = 1_000_000_000
+  const ok = {
+    iss: 'https://accounts.google.com',
+    aud: 'client-1',
+    exp: String(now / 1000 + 60),
+    email: 'Dev@Example.com',
+    email_verified: 'true',
+    sub: '123',
+    name: 'Dev',
+  }
+
+  it('accepts good claims and lower-cases the email', () => {
+    expect(profileFromClaims(ok, 'client-1', now)).toEqual({
+      sub: '123',
+      email: 'dev@example.com',
+      name: 'Dev',
+    })
+  })
+
+  it('refuses another client, expired tokens and unconfirmed emails', () => {
+    expect(() => profileFromClaims({ ...ok, aud: 'other' }, 'client-1', now)).toThrow(ApiError)
+    expect(() => profileFromClaims({ ...ok, exp: String(now / 1000 - 1) }, 'client-1', now)).toThrow(ApiError)
+    expect(() => profileFromClaims({ ...ok, email_verified: 'false' }, 'client-1', now)).toThrow(ApiError)
+    expect(() => profileFromClaims(ok, '', now)).toThrow(ApiError)
   })
 })

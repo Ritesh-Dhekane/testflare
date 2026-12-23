@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { api, ApiError } from '../api'
+import GoogleButton, { GOOGLE_CLIENT_ID } from '../components/GoogleButton'
 import Turnstile from '../components/Turnstile'
 
 // Sign up and sign in share one form: sign up adds name and company.
@@ -11,6 +12,20 @@ export default function AuthForm({ mode, onDone }: { mode: 'signup' | 'login'; o
   const [busy, setBusy] = useState(false)
   const [token, setToken] = useState<string | null>(null)
   const [resetKey, setResetKey] = useState(0)
+
+  async function google(credential: string) {
+    setBusy(true)
+    setError(null)
+    try {
+      await api('/auth/google', { credential })
+      onDone()
+      navigate('/', { replace: true })
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -76,6 +91,12 @@ export default function AuthForm({ mode, onDone }: { mode: 'signup' | 'login'; o
         <button type="submit" className="primary" disabled={busy || !token}>
           {busy ? 'Please wait…' : signup ? 'Create account' : 'Sign in'}
         </button>
+        {GOOGLE_CLIENT_ID && (
+          <>
+            <p className="muted or">or</p>
+            <GoogleButton onCredential={google} />
+          </>
+        )}
         <p className="muted switch">
           {signup ? (
             <>

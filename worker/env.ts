@@ -7,6 +7,8 @@ export interface Env {
   // Brevo API key and the verified sender address. Empty locally: emails are printed to the console.
   BREVO_API_KEY?: string
   MAIL_FROM: string
+  // OAuth Web client ID from Google Cloud (public value). Empty = Google sign-in is off.
+  GOOGLE_CLIENT_ID: string
 }
 
 export interface SessionUser {

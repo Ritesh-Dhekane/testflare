@@ -58,6 +58,22 @@ printed in the `npm run dev` console. For production:
 2. Create an API key (SMTP & API > API keys).
 3. Set `MAIL_FROM` in `wrangler.jsonc` vars to the verified sender, and run `npx wrangler secret put BREVO_API_KEY`.
 
+## Google sign-in
+
+Optional; the button is hidden until a client ID is set.
+
+1. In [Google Cloud Console](https://console.cloud.google.com) create a project (for example "TestFlare"), then
+   APIs & Services > OAuth consent screen (External; app name, support email, add yourself as a test user).
+2. Credentials > Create credentials > OAuth client ID > Web application. Authorised JavaScript origins:
+   `http://localhost:5173` and the deployed URL (for example `https://testflare.streakline.workers.dev`).
+   No redirect URIs are needed.
+3. Put the client ID in `.dev.vars` as `GOOGLE_CLIENT_ID`, and in `.env.local` as `VITE_GOOGLE_CLIENT_ID` (same
+   value). In production set both: `GOOGLE_CLIENT_ID` in `wrangler.jsonc` vars and `VITE_GOOGLE_CLIENT_ID`
+   as a build variable.
+4. Publishing the consent screen (leaving "Testing") needs public privacy and terms pages.
+
+An existing account with the same email is signed in; the email still has to be confirmed with the code or link.
+
 ## Releases
 
 Work happens on `dev`. A release is a pull request from `dev` into `prod`; the **Checks** workflow must
