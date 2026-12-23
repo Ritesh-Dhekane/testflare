@@ -4,6 +4,7 @@ import { api, nextPath, type Me } from './api'
 import AppPage from './pages/AppPage'
 import AuthForm from './pages/AuthForm'
 import Dashboard from './pages/Dashboard'
+import Join from './pages/Join'
 import Verify from './pages/Verify'
 
 // undefined while loading, null when signed out.
@@ -33,6 +34,18 @@ export default function App() {
       <Route
         path="/signin"
         element={me ? <Navigate to={after} replace /> : <AuthForm mode="login" onDone={refresh} />}
+      />
+      <Route
+        path="/join"
+        element={
+          !me ? (
+            <Navigate to="/signin?next=%2Fjoin" replace />
+          ) : !me.user.emailVerified ? (
+            <Navigate to="/verify" replace />
+          ) : (
+            <Join onDone={refresh} />
+          )
+        }
       />
       <Route path="/verify" element={<Verify me={me} onDone={refresh} />} />
       <Route

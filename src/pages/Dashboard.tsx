@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { api, ApiError, type Me, type Subscription } from '../api'
 import Apps from './Apps'
+import Team from './Team'
+import Testers from './Testers'
 import Tokens from './Tokens'
 import Upload from './Upload'
 
@@ -90,6 +92,8 @@ export default function Dashboard({ me, onChange }: { me: Me; onChange: () => vo
         <AccessCard me={me} onChange={onChange} />
         <Tokens me={me} />
         <Apps me={me} />
+        <Testers me={me} />
+        <Team me={me} />
         <Upload me={me} />
       </main>
     </div>
