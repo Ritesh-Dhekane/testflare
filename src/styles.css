@@ -190,3 +190,13 @@ button.link {
 .loading {
   min-height: 100vh;
 }
+
+.or {
+  text-align: center;
+  margin: 0;
+}
+
+.google {
+  display: flex;
+  justify-content: center;
+}
