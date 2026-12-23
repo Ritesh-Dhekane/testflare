@@ -1,5 +1,8 @@
 import { useState } from 'react'
+import { Navigate, NavLink, Route, Routes } from 'react-router'
 import { api, ApiError, type Me, type Subscription } from '../api'
+import ThemeToggle from '../components/ThemeToggle'
+import { useToast } from '../components/Toast'
 import Apps from './Apps'
 import Team from './Team'
 import Testers from './Testers'
@@ -16,6 +19,7 @@ const formatDate = (ms: number) =>
   })
 
 function AccessCard({ me, onChange }: { me: Me; onChange: () => void }) {
+  const toast = useToast()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const sub: Subscription = me.subscription
@@ -26,6 +30,7 @@ function AccessCard({ me, onChange }: { me: Me; onChange: () => void }) {
     setError(null)
     try {
       await api('/company/subscription/start', {})
+      toast('Access started')
       onChange()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not start access.')
@@ -70,6 +75,15 @@ function AccessCard({ me, onChange }: { me: Me; onChange: () => void }) {
   )
 }
 
+const NAV = [
+  { to: '/', label: 'Apps', end: true },
+  { to: '/builds', label: 'Builds' },
+  { to: '/tokens', label: 'Tokens' },
+  { to: '/testers', label: 'Testers' },
+  { to: '/settings', label: 'Settings' },
+]
+
+// The signed-in shell: top bar, navigation (a bottom bar on phones) and one screen per section.
 export default function Dashboard({ me, onChange }: { me: Me; onChange: () => void }) {
   async function signOut() {
     await api('/auth/logout', {}).catch(() => {})
@@ -80,21 +94,51 @@ export default function Dashboard({ me, onChange }: { me: Me; onChange: () => vo
     <div className="app">
       <header className="topbar">
         <span className="brand">TestFlare</span>
-        <span className="who">
-          {me.user.name || me.user.email}
-          <button className="link" onClick={signOut}>
-            Sign out
-          </button>
-        </span>
+        <span className="who">{me.company?.name}</span>
       </header>
+      <nav className="nav" aria-label="Main">
+        {NAV.map((n) => (
+          <NavLink key={n.to} to={n.to} end={n.end}>
+            {n.label}
+          </NavLink>
+        ))}
+      </nav>
       <main className="dashboard">
-        <h1>{me.company?.name ?? 'Your company'}</h1>
-        <AccessCard me={me} onChange={onChange} />
-        <Tokens me={me} />
-        <Apps me={me} />
-        <Testers me={me} />
-        <Team me={me} />
-        <Upload me={me} />
+        <Routes>
+          <Route index element={<Apps me={me} />} />
+          <Route path="builds" element={<Upload me={me} />} />
+          <Route path="tokens" element={<Tokens me={me} />} />
+          <Route
+            path="testers"
+            element={
+              <>
+                <Testers me={me} />
+                <Team me={me} />
+              </>
+            }
+          />
+          <Route
+            path="settings"
+            element={
+              <>
+                <AccessCard me={me} onChange={onChange} />
+                <section className="card">
+                  <h2>Account</h2>
+                  <p className="muted">
+                    {me.user.name ? `${me.user.name} · ${me.user.email}` : me.user.email}
+                  </p>
+                  <ThemeToggle />
+                  <p>
+                    <button className="primary" onClick={signOut}>
+                      Sign out
+                    </button>
+                  </p>
+                </section>
+              </>
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
       </main>
     </div>
   )

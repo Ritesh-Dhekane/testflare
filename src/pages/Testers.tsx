@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, type Me } from '../api'
+import { useToast } from '../components/Toast'
 import type { AppRow } from './Apps'
 
 interface Tester {
@@ -10,6 +11,7 @@ interface Tester {
 
 // Testers of one app: invite by email, see who has opened the invitation, remove access.
 export default function Testers({ me }: { me: Me }) {
+  const toast = useToast()
   const [apps, setApps] = useState<AppRow[]>([])
   const [appId, setAppId] = useState('')
   const [list, setList] = useState<Tester[]>([])
@@ -40,6 +42,7 @@ export default function Testers({ me }: { me: Me }) {
     try {
       await api(`/apps/${appId}/testers${path}`, { email })
       form?.reset()
+      toast(path ? 'Access removed' : 'Invitation sent')
       load()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong.')

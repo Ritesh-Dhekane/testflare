@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, type Me } from '../api'
+import { useToast } from '../components/Toast'
 
 interface Token {
   id: string
@@ -15,6 +16,7 @@ const date = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: '
 
 // Access tokens for CI and scripts. A new token is shown once, right after it is created.
 export default function Tokens({ me }: { me: Me }) {
+  const toast = useToast()
   const [list, setList] = useState<Token[]>([])
   const [created, setCreated] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -44,7 +46,9 @@ export default function Tokens({ me }: { me: Me }) {
   }
 
   async function revoke(id: string) {
-    await api(`/tokens/${id}/revoke`, {}).catch(() => {})
+    await api(`/tokens/${id}/revoke`, {})
+      .then(() => toast('Token revoked'))
+      .catch(() => {})
     load()
   }
 

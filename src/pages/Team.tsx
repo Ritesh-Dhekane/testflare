@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, type Me } from '../api'
+import { useToast } from '../components/Toast'
 
 interface Team {
   members: { email: string; name: string | null; role: string }[]
@@ -8,6 +9,7 @@ interface Team {
 
 // Teammates: invite by email as admin or member; pending invitations can be withdrawn.
 export default function Team({ me }: { me: Me }) {
+  const toast = useToast()
   const [team, setTeam] = useState<Team | null>(null)
   const [error, setError] = useState<string | null>(null)
   const canManage = !!me.company && me.company.role !== 'member'
@@ -25,6 +27,7 @@ export default function Team({ me }: { me: Me }) {
     try {
       await api(`/company/${path}`, body)
       form?.reset()
+      toast(path === 'invites' ? 'Invitation sent' : 'Invitation withdrawn')
       load()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong.')
