@@ -12,6 +12,7 @@ import { ApiError } from './errors'
 import { subscriptionState, trialPeriod, TRIAL_DAYS } from './subscription'
 import { MAX_ATTEMPTS, newCode, rowProblem } from './verification'
 import { profileFromClaims } from './google'
+import { bearer, newToken, TOKEN_PREFIX, tokenAllowsApp, tokenExpiry } from './tokens'
 import * as v from './validate'
 
 describe('passwords', () => {
@@ -117,5 +118,33 @@ describe('google id token claims', () => {
     expect(() => profileFromClaims({ ...ok, exp: String(now / 1000 - 1) }, 'client-1', now)).toThrow(ApiError)
     expect(() => profileFromClaims({ ...ok, email_verified: 'false' }, 'client-1', now)).toThrow(ApiError)
     expect(() => profileFromClaims(ok, '', now)).toThrow(ApiError)
+  })
+})
+
+describe('access tokens', () => {
+  it('has the recognisable prefix and stores only a hash', async () => {
+    const t = await newToken()
+    expect(t.token.startsWith(TOKEN_PREFIX)).toBe(true)
+    expect(t.token.startsWith(t.prefix)).toBe(true)
+    expect(t.hash).toBe(await sha256(t.token))
+    expect(t.hash).not.toContain(t.token)
+  })
+
+  it('never outlives the access period', () => {
+    const day = 86_400_000
+    expect(tokenExpiry(0, undefined, 7 * day)).toBe(7 * day)
+    expect(tokenExpiry(0, 3, 7 * day)).toBe(3 * day)
+    expect(tokenExpiry(0, 30, 7 * day)).toBe(7 * day)
+    expect(() => tokenExpiry(0, 0, 7 * day)).toThrow(ApiError)
+    expect(() => tokenExpiry(0, 'x', 7 * day)).toThrow(ApiError)
+  })
+
+  it('reads bearer tokens and checks app scope', () => {
+    expect(bearer('Bearer tf_live_abc')).toBe('tf_live_abc')
+    expect(bearer('Bearer something_else')).toBeNull()
+    expect(bearer(undefined)).toBeNull()
+    expect(tokenAllowsApp(null, 'a1')).toBe(true)
+    expect(tokenAllowsApp('a1', 'a1')).toBe(true)
+    expect(tokenAllowsApp('a2', 'a1')).toBe(false)
   })
 })

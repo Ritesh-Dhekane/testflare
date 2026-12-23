@@ -200,3 +200,21 @@ button.link {
   display: flex;
   justify-content: center;
 }
+
+.row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.tokens {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+code {
+  word-break: break-all;
+}
