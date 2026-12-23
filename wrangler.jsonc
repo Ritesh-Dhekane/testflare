@@ -20,5 +20,7 @@
   "r2_buckets": [{ "binding": "BUILDS", "bucket_name": "testflare-builds" }],
   "kv_namespaces": [{ "binding": "KV", "id": "00000000000000000000000000000000" }],
   "vars": { "MAIL_FROM": "noreply@example.com", "GOOGLE_CLIENT_ID": "" },
+  // Daily cleanup (worker/lib/cleanup.ts): expired sessions, uploads that were never finalized.
+  "triggers": { "crons": ["17 3 * * *"] },
   "observability": { "enabled": true },
 }

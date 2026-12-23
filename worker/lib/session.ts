@@ -6,7 +6,10 @@ import { randomToken, sha256 } from './crypto'
 import { ApiError } from './errors'
 
 // Sessions: a random token in an HTTP-only cookie; the database keeps only its SHA-256.
+// The __Host- prefix makes browsers refuse the cookie unless it is Secure, path=/ and has no Domain, so a
+// sibling subdomain can't set or overwrite it.
 const COOKIE = 'tf_session'
+const PREFIX = 'host' as const
 const SESSION_DAYS = 30
 
 export async function startSession(c: Context<AppEnv>, userId: string) {
@@ -16,11 +19,18 @@ export async function startSession(c: Context<AppEnv>, userId: string) {
   await c.env.DB.prepare('INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
     .bind(await sha256(token), userId, now + maxAge * 1000, now)
     .run()
-  setCookie(c, COOKIE, token, { httpOnly: true, secure: true, sameSite: 'Lax', path: '/', maxAge })
+  setCookie(c, COOKIE, token, {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'Lax',
+    path: '/',
+    maxAge,
+    prefix: PREFIX,
+  })
 }
 
 export async function currentUser(c: Context<AppEnv>): Promise<SessionUser | null> {
-  const token = getCookie(c, COOKIE)
+  const token = getCookie(c, COOKIE, PREFIX)
   if (!token) return null
   const row = await c.env.DB.prepare(
     `SELECT u.id, u.email, u.name, u.email_verified_at FROM sessions s JOIN users u ON u.id = s.user_id
@@ -34,12 +44,12 @@ export async function currentUser(c: Context<AppEnv>): Promise<SessionUser | nul
 }
 
 export async function endSession(c: Context<AppEnv>) {
-  const token = getCookie(c, COOKIE)
+  const token = getCookie(c, COOKIE, PREFIX)
   if (token)
     await c.env.DB.prepare('DELETE FROM sessions WHERE id = ?')
       .bind(await sha256(token))
       .run()
-  deleteCookie(c, COOKIE, { path: '/', secure: true })
+  deleteCookie(c, COOKIE, { path: '/', secure: true, prefix: PREFIX })
 }
 
 export const requireUser = createMiddleware<AppEnv>(async (c, next) => {

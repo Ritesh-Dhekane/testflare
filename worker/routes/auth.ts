@@ -89,6 +89,10 @@ auth.post('/google', async (c) => {
         )
         .bind(g.sub, userId)
         .run()
+      // Its sessions go too: whoever pre-registered the address must be signed out.
+      if (existing.email_verified_at === null) {
+        await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId).run()
+      }
     }
     await auditStatement(db, { action: 'user.google_login', userId, ip }).run()
   } else {
@@ -121,6 +125,8 @@ auth.post('/login', async (c) => {
   const body = await readJson(c)
   const email = v.email(body.email)
   await rateLimit(c.env.KV, `login:${ip}:${email}`, 10, 15 * 60)
+  // Per address as well, so rotating IPs doesn't allow unlimited guesses at one account.
+  await rateLimit(c.env.KV, `login-email:${email}`, 30, 60 * 60)
   if (!(await passesTurnstile(body.turnstileToken, c.env.TURNSTILE_SECRET, ip))) {
     throw new ApiError(400, 'bot_check_failed', 'Please complete the security check and try again.')
   }
@@ -131,7 +137,10 @@ auth.post('/login', async (c) => {
     user?.password_hash &&
     typeof body.password === 'string' &&
     (await verifyPassword(body.password, user.password_hash))
-  if (!user || !ok) throw new ApiError(401, 'invalid_credentials', 'Email or password is incorrect.')
+  if (!user || !ok) {
+    await auditStatement(c.env.DB, { action: 'user.login_failed', userId: user?.id, ip }).run()
+    throw new ApiError(401, 'invalid_credentials', 'Email or password is incorrect.')
+  }
   await auditStatement(c.env.DB, { action: 'user.login', userId: user.id, ip }).run()
   await startSession(c, user.id)
   return c.json({ ok: true })

@@ -74,6 +74,16 @@ Optional; the button is hidden until a client ID is set.
 
 An existing account with the same email is signed in; the email still has to be confirmed with the code or link.
 
+## Security notes
+
+- Sessions: random token in a `__Host-` cookie (HttpOnly, Secure, SameSite=Lax); only its SHA-256 is stored.
+- CSRF: writes with a foreign `Origin` are refused, and JSON bodies (64 KB max) are required on cookie routes.
+- Headers: the API uses Hono `secureHeaders`; the web app gets a CSP and friends from `public/_headers`.
+- Rate limits (KV) on sign-up, sign-in (per IP and per address), Google, verification, uploads, downloads, invites,
+  and app, token and icon creation. They are soft limits (KV is eventually consistent).
+- Audit log: sign-up, sign-in (and failures), token create/revoke, app create/update/archive, uploads, invites.
+- A daily cron (`triggers.crons`) deletes expired sessions and R2 uploads that were started but never finalized.
+
 ## Access tokens
 
 Owners and admins create tokens in the dashboard (shown once, stored as a SHA-256 hash, prefix `tf_live_`).

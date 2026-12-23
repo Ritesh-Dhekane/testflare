@@ -3,6 +3,7 @@ import type { AppEnv } from '../env'
 import { auditStatement } from '../lib/audit'
 import { ApiError } from '../lib/errors'
 import { clientIp, readJson } from '../lib/http'
+import { rateLimit } from '../lib/rateLimit'
 import { requireUser, requireVerified } from '../lib/session'
 import { newToken, requireToken, tokenExpiry } from '../lib/tokens'
 import * as v from '../lib/validate'
@@ -40,6 +41,7 @@ tokens.post('/', async (c) => {
   const body = await readJson(c)
   const companyId = await adminMembership(c)
   const name = v.text(body.name, 'name', { max: 60 })
+  await rateLimit(c.env.KV, `token-create:${companyId}`, 30, 60 * 60)
   const db = c.env.DB
   const now = Date.now()
   const access = await db
