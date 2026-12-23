@@ -7,6 +7,7 @@ import { auth } from './routes/auth'
 import { tokenCheck, tokens } from './routes/tokens'
 import { company } from './routes/company'
 import { apps, publicApps } from './routes/apps'
+import { builds } from './routes/builds'
 
 const app = new Hono<AppEnv>().basePath('/api')
 
@@ -25,6 +26,7 @@ app.route('/tokens', tokens)
 app.route('/token-check', tokenCheck)
 app.route('/apps', apps)
 app.route('/public/apps', publicApps)
+app.route('/v1', builds)
 
 app.notFound((c) => c.json({ error: 'not_found', message: 'Not found.' }, 404))
 app.onError((err, c) => {
