@@ -19,6 +19,6 @@
   ],
   "r2_buckets": [{ "binding": "BUILDS", "bucket_name": "testflare-builds" }],
   "kv_namespaces": [{ "binding": "KV", "id": "00000000000000000000000000000000" }],
-  "vars": { "MAIL_FROM": "noreply@example.com" },
+  "vars": { "MAIL_FROM": "noreply@example.com", "GOOGLE_CLIENT_ID": "" },
   "observability": { "enabled": true },
 }

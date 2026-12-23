@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { AppEnv } from '../env'
 import { auditStatement } from '../lib/audit'
 import { hashPassword, verifyPassword } from '../lib/crypto'
+import { verifyGoogleCredential } from '../lib/google'
 import { ApiError } from '../lib/errors'
 import { clientIp, readJson } from '../lib/http'
 import { rateLimit } from '../lib/rateLimit'
@@ -58,6 +59,61 @@ auth.post('/signup', async (c) => {
   // A failed email must not fail sign-up: the verify screen has a resend button.
   await sendVerification(c, { id: userId, email }).catch((err) => console.error(err))
   return c.json({ ok: true }, 201)
+})
+
+// Google sign-in: the browser sends the ID token from Google Identity Services. Same email = same
+// account. The email still has to be confirmed with the code or link (decided), so a new or linked
+// account that was not verified before stays unverified.
+auth.post('/google', async (c) => {
+  const ip = clientIp(c)
+  await rateLimit(c.env.KV, `google:${ip}`, 20, 15 * 60)
+  const body = await readJson(c)
+  const g = await verifyGoogleCredential(body.credential, c.env.GOOGLE_CLIENT_ID)
+  const db = c.env.DB
+  const existing = await db
+    .prepare('SELECT id, google_sub, email_verified_at FROM users WHERE google_sub = ? OR email = ?')
+    .bind(g.sub, g.email)
+    .first<{ id: string; google_sub: string | null; email_verified_at: number | null }>()
+  let userId: string
+  if (existing) {
+    if (existing.google_sub && existing.google_sub !== g.sub) {
+      throw new ApiError(409, 'google_mismatch', 'This email is linked to a different Google account.')
+    }
+    userId = existing.id
+    if (!existing.google_sub) {
+      // Linking to an account nobody has proven the email of: drop its password, so whoever pre-registered
+      // this address with a password of their own cannot keep access.
+      await db
+        .prepare(
+          'UPDATE users SET google_sub = ?, password_hash = CASE WHEN email_verified_at IS NULL THEN NULL ELSE password_hash END WHERE id = ?',
+        )
+        .bind(g.sub, userId)
+        .run()
+    }
+    await auditStatement(db, { action: 'user.google_login', userId, ip }).run()
+  } else {
+    const now = Date.now()
+    userId = crypto.randomUUID()
+    const companyId = crypto.randomUUID()
+    const companyName = `${g.name ?? g.email.split('@')[0]}'s team`.slice(0, 60)
+    await db.batch([
+      db
+        .prepare('INSERT INTO users (id, email, name, google_sub, created_at) VALUES (?, ?, ?, ?, ?)')
+        .bind(userId, g.email, g.name, g.sub, now),
+      db
+        .prepare('INSERT INTO companies (id, name, slug, created_at) VALUES (?, ?, ?, ?)')
+        .bind(companyId, companyName, await uniqueSlug(db, companyName), now),
+      db
+        .prepare("INSERT INTO memberships (company_id, user_id, role, created_at) VALUES (?, ?, 'owner', ?)")
+        .bind(companyId, userId, now),
+      auditStatement(db, { action: 'user.signup', companyId, userId, ip }),
+    ])
+  }
+  await startSession(c, userId)
+  if (!existing?.email_verified_at) {
+    await sendVerification(c, { id: userId, email: g.email }).catch((err) => console.error(err))
+  }
+  return c.json({ ok: true }, existing ? 200 : 201)
 })
 
 auth.post('/login', async (c) => {
