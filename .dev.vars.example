@@ -1,0 +1,13 @@
+# Local secrets for `npm run dev` (copy to .dev.vars, which is git-ignored).
+# Cloudflare's Turnstile test secret: every check passes. Production uses a real secret set with
+# `wrangler secret put TURNSTILE_SECRET`.
+TURNSTILE_SECRET=1x0000000000000000000000000000000AA
+
+# Email through Brevo. Leave BREVO_API_KEY empty locally: verification emails are printed in the dev
+# server console instead. Production: `wrangler secret put BREVO_API_KEY`, and MAIL_FROM must be the
+# sender verified in Brevo.
+BREVO_API_KEY=
+MAIL_FROM=noreply@example.com
+
+# Google sign-in: the Web client ID (also set VITE_GOOGLE_CLIENT_ID to the same value for the browser).
+GOOGLE_CLIENT_ID=

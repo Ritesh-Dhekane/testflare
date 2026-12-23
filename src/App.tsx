@@ -1,0 +1,65 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Navigate, Route, Routes, useSearchParams } from 'react-router'
+import { api, nextPath, type Me } from './api'
+import AppPage from './pages/AppPage'
+import AuthForm from './pages/AuthForm'
+import Dashboard from './pages/Dashboard'
+import Join from './pages/Join'
+import Verify from './pages/Verify'
+
+// undefined while loading, null when signed out.
+function useMe() {
+  const [me, setMe] = useState<Me | null | undefined>(undefined)
+  const refresh = useCallback(() => {
+    api<Me>('/auth/me')
+      .then(setMe)
+      .catch(() => setMe(null)) // signed out (or the API is unreachable): show sign-in
+  }, [])
+  useEffect(refresh, [refresh])
+  return { me, refresh }
+}
+
+export default function App() {
+  const { me, refresh } = useMe()
+  const [params] = useSearchParams()
+  if (me === undefined) return <div className="loading" aria-busy="true" />
+  const after = nextPath(params)
+  return (
+    <Routes>
+      <Route path="/a/:slug" element={<AppPage me={me} />} />
+      <Route
+        path="/signup"
+        element={me ? <Navigate to={after} replace /> : <AuthForm mode="signup" onDone={refresh} />}
+      />
+      <Route
+        path="/signin"
+        element={me ? <Navigate to={after} replace /> : <AuthForm mode="login" onDone={refresh} />}
+      />
+      <Route
+        path="/join"
+        element={
+          !me ? (
+            <Navigate to="/signin?next=%2Fjoin" replace />
+          ) : !me.user.emailVerified ? (
+            <Navigate to="/verify" replace />
+          ) : (
+            <Join onDone={refresh} />
+          )
+        }
+      />
+      <Route path="/verify" element={<Verify me={me} onDone={refresh} />} />
+      <Route
+        path="/*"
+        element={
+          !me ? (
+            <Navigate to="/signin" replace />
+          ) : !me.user.emailVerified ? (
+            <Navigate to="/verify" replace />
+          ) : (
+            <Dashboard me={me} onChange={refresh} />
+          )
+        }
+      />
+    </Routes>
+  )
+}

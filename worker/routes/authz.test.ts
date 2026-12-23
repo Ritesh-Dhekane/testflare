@@ -1,0 +1,299 @@
+// Authorization tests against the real Worker app with local (simulated) D1, KV and R2.
+/// <reference types="vite/client" />
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { getPlatformProxy } from 'wrangler'
+import { app } from '../index'
+import { cleanup } from '../lib/cleanup'
+import { sha256 } from '../lib/crypto'
+import { newToken } from '../lib/tokens'
+import type { Env } from '../env'
+
+let env: Env
+let dispose: () => Promise<void>
+const ORIGIN = 'http://localhost'
+const DAY = 86_400_000
+const cookies: Record<string, string> = {}
+const ids: Record<string, string> = {}
+
+async function user(name: string, company: string, role: string, verified = true) {
+  const id = `u-${name}`
+  const token = `session-${name}`
+  await env.DB.batch([
+    env.DB.prepare(
+      'INSERT INTO users (id, email, name, email_verified_at, created_at) VALUES (?,?,?,?,1)',
+    ).bind(id, `${name}@x.test`, name, verified ? 1 : null),
+    env.DB.prepare('INSERT INTO memberships (company_id, user_id, role, created_at) VALUES (?,?,?,1)').bind(
+      company,
+      id,
+      role,
+    ),
+    env.DB.prepare('INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?,?,?,1)').bind(
+      await sha256(token),
+      id,
+      Date.now() + DAY,
+    ),
+  ])
+  cookies[name] = `__Host-tf_session=${token}`
+}
+
+async function token(company: string, appId: string | null, extra: { revoked?: boolean } = {}) {
+  const t = await newToken()
+  await env.DB.prepare(
+    'INSERT INTO api_tokens (id, company_id, name, prefix, token_hash, app_id, expires_at, revoked_at, created_at) VALUES (?,?,?,?,?,?,?,?,1)',
+  )
+    .bind(
+      crypto.randomUUID(),
+      company,
+      't',
+      t.prefix,
+      t.hash,
+      appId,
+      Date.now() + DAY,
+      extra.revoked ? 1 : null,
+    )
+    .run()
+  return t.token
+}
+
+function call(
+  method: string,
+  path: string,
+  as?: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+) {
+  const h: Record<string, string> = { ...headers }
+  if (as)
+    h[as.startsWith('tf_live_') ? 'Authorization' : 'Cookie'] = as.startsWith('tf_live_')
+      ? `Bearer ${as}`
+      : cookies[as]
+  if (body !== undefined) h['Content-Type'] = 'application/json'
+  return app.fetch(
+    new Request(`${ORIGIN}/api${path}`, {
+      method,
+      headers: h,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+    env,
+  )
+}
+const code = async (r: Response) => ((await r.json()) as { error?: string }).error
+
+beforeAll(async () => {
+  const proxy = await getPlatformProxy<Env>({ configPath: 'wrangler.jsonc', persist: false })
+  env = proxy.env
+  dispose = proxy.dispose
+  const files = import.meta.glob<string>('../../migrations/*.sql', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  })
+  for (const file of Object.keys(files).sort()) {
+    const sql = files[file].replace(/--.*$/gm, '')
+    for (const stmt of sql
+      .split(';')
+      .map((x) => x.trim())
+      .filter(Boolean))
+      await env.DB.prepare(stmt).run()
+  }
+  const now = Date.now()
+  for (const c of ['A', 'B', 'C']) {
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO companies (id, name, slug, created_at) VALUES (?,?,?,1)').bind(
+        c,
+        c,
+        c.toLowerCase(),
+      ),
+      env.DB.prepare(
+        "INSERT INTO subscriptions (id, company_id, plan, starts_at, ends_at, created_at) VALUES (?,?,'trial',?,?,1)",
+      ).bind(`s${c}`, c, now - DAY, c === 'C' ? now - 1000 : now + DAY),
+    ])
+  }
+  await user('ownerA', 'A', 'owner')
+  await user('memberA', 'A', 'member')
+  await user('adminB', 'B', 'admin')
+  await user('unverifiedA', 'A', 'admin', false)
+  const addApp = (id: string, company: string, vis: string, pkg: string) =>
+    env.DB.prepare(
+      'INSERT INTO apps (id, company_id, name, slug, package_name, visibility, created_at) VALUES (?,?,?,?,?,?,1)',
+    )
+      .bind(id, company, id, id, pkg, vis)
+      .run()
+  await addApp('app1', 'A', 'public', 'com.a.one')
+  await addApp('app2', 'A', 'public', 'com.a.two')
+  await addApp('secret', 'A', 'testers', 'com.a.secret')
+  await env.DB.prepare(
+    "INSERT INTO builds (id, app_id, version_name, version_code, size, r2_key, source, status, created_at) VALUES ('b1','secret','1',1,3,'builds/A/secret/b1.apk','web','ready',1)",
+  ).run()
+  await env.BUILDS.put('builds/A/secret/b1.apk', new Uint8Array([1, 2, 3]))
+  await env.DB.prepare(
+    "INSERT INTO testers (app_id, email, invited_at) VALUES ('secret','ownerA@x.test',1)",
+  ).run()
+  ids.tokenApp1 = await token('A', 'app1')
+  ids.tokenAll = await token('A', null)
+  ids.tokenRevoked = await token('A', null, { revoked: true })
+  ids.tokenB = await token('B', null)
+  ids.tokenC = await token('C', null) // company C's access period is over
+}, 60_000)
+afterAll(() => dispose())
+
+describe('sessions and roles', () => {
+  it('needs a session', async () => {
+    expect(await code(await call('GET', '/apps'))).toBe('unauthenticated')
+    expect((await call('GET', '/auth/me')).status).toBe(401)
+  })
+  it('needs a verified email', async () => {
+    expect(await code(await call('GET', '/apps', 'unverifiedA'))).toBe('email_unverified')
+  })
+  it('keeps managing to owners and admins', async () => {
+    expect((await call('GET', '/apps', 'memberA')).status).toBe(200)
+    expect(await code(await call('POST', '/apps', 'memberA', { name: 'x', packageName: 'com.x.y' }))).toBe(
+      'forbidden',
+    )
+    expect(await code(await call('GET', '/tokens', 'memberA'))).toBe('forbidden')
+    expect(await code(await call('GET', '/company/team', 'memberA'))).toBe('forbidden')
+    expect(
+      await code(await call('POST', '/company/invites', 'memberA', { email: 'a@b.co', role: 'admin' })),
+    ).toBe('forbidden')
+    expect((await call('GET', '/tokens', 'ownerA')).status).toBe(200)
+  })
+})
+
+describe('company scope', () => {
+  it("never reaches another company's app, testers or tokens", async () => {
+    expect(
+      (await call('POST', '/apps/app1', 'adminB', { name: 'hijack', visibility: 'public', keepBuilds: 5 }))
+        .status,
+    ).toBe(404)
+    expect((await call('POST', '/apps/app1/archive', 'adminB', {})).status).toBe(404)
+    expect((await call('GET', '/apps/secret/testers', 'adminB')).status).toBe(404)
+    expect(
+      (await call('POST', '/apps/secret/testers/remove', 'adminB', { email: 'ownerA@x.test' })).status,
+    ).toBe(404)
+    expect((await call('PUT', '/apps/app1/icon', 'adminB', undefined)).status).toBe(404)
+    const list = (await (await call('GET', '/apps', 'adminB')).json()) as { apps: unknown[] }
+    expect(list.apps).toHaveLength(0)
+    const row = await env.DB.prepare("SELECT visibility, archived_at FROM apps WHERE id = 'app1'").first()
+    expect(row).toEqual({ visibility: 'public', archived_at: null })
+  })
+  it("won't create a token for another company's app", async () => {
+    expect(await code(await call('POST', '/tokens', 'adminB', { name: 'x', appId: 'app1' }))).toBe(
+      'invalid_app',
+    )
+    expect(await code(await call('POST', '/tokens', 'ownerA', { name: 'x', appId: 'nope' }))).toBe(
+      'invalid_app',
+    )
+  })
+  it("won't revoke another company's token", async () => {
+    const id = (await env.DB.prepare('SELECT id FROM api_tokens WHERE company_id = ? LIMIT 1')
+      .bind('A')
+      .first<{ id: string }>())!.id
+    expect((await call('POST', `/tokens/${id}/revoke`, 'adminB', {})).status).toBe(404)
+  })
+  it('records visibility changes in the audit log', async () => {
+    const r = await call('POST', '/apps/app2', 'ownerA', {
+      name: 'two',
+      visibility: 'testers',
+      keepBuilds: 5,
+    })
+    expect(r.status).toBe(200)
+    const a = await env.DB.prepare("SELECT detail FROM audit_log WHERE action = 'app.update'").first<{
+      detail: string
+    }>()
+    expect(JSON.parse(a!.detail)).toEqual({ id: 'app2', visibility: 'testers' })
+  })
+})
+
+describe('access tokens', () => {
+  const start = (as: string, app: string) => call('POST', `/v1/apps/${app}/builds`, as, { size: 10 })
+  it('rejects missing, revoked and malformed tokens', async () => {
+    expect(await code(await call('POST', '/v1/apps/app1/builds', undefined, { size: 10 }))).toBe(
+      'unauthenticated',
+    )
+    expect(await code(await start(ids.tokenRevoked, 'app1'))).toBe('invalid_token')
+    expect(await code(await start('tf_live_nonsense', 'app1'))).toBe('invalid_token')
+  })
+  it('limits a scoped token to its app', async () => {
+    expect((await start(ids.tokenApp1, 'app1')).status).toBe(201)
+    expect(await code(await start(ids.tokenApp1, 'app2'))).toBe('token_scope')
+    expect((await start(ids.tokenAll, 'app2')).status).toBe(201)
+  })
+  it("never touches another company's apps or uploads", async () => {
+    expect((await start(ids.tokenB, 'app1')).status).toBe(404)
+    const started = (await (await start(ids.tokenAll, 'app2')).json()) as { uploadId: string }
+    const put = (as: string) =>
+      app.fetch(
+        new Request(`${ORIGIN}/api/v1/uploads/${started.uploadId}/finalize`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${as}`, 'Content-Type': 'application/json' },
+          body: '{}',
+        }),
+        env,
+      )
+    expect(await code(await put(ids.tokenB))).toBe('upload_not_found') // another company's upload id is useless
+    expect(await code(await put(ids.tokenApp1))).toBe('upload_not_found') // scope is checked on the upload too
+  })
+  it('stops when the company access period has ended', async () => {
+    expect(await code(await call('GET', '/token-check', ids.tokenC))).toBe('access_ended')
+    expect((await call('GET', '/token-check', ids.tokenAll)).status).toBe(200)
+  })
+  it('rejects file sizes over the limit', async () => {
+    const r = await call('POST', '/v1/apps/app1/builds', ids.tokenAll, { size: 101 * 1024 * 1024 })
+    expect(await code(r)).toBe('invalid_size')
+  })
+})
+
+describe('public pages', () => {
+  it('hides a testers-only app from everyone but members and invited testers', async () => {
+    expect(await code(await call('GET', '/public/apps/secret'))).toBe('not_found')
+    expect((await call('GET', '/public/apps/secret/download/b1')).status).toBe(404)
+    expect((await call('GET', '/public/apps/secret/download/b1', 'adminB')).status).toBe(404)
+    expect((await call('GET', '/public/apps/secret/download/b1', 'ownerA')).status).toBe(200)
+    expect((await call('GET', '/public/apps/secret', 'memberA')).status).toBe(200) // company member
+  })
+  it('needs the tester to have verified the invited email', async () => {
+    await user('tester', 'B', 'member', false)
+    await env.DB.prepare(
+      "INSERT INTO testers (app_id, email, invited_at) VALUES ('secret','tester@x.test',1)",
+    ).run()
+    expect((await call('GET', '/public/apps/secret', 'tester')).status).toBe(404)
+    await env.DB.prepare("UPDATE users SET email_verified_at = 1 WHERE id = 'u-tester'").run()
+    expect((await call('GET', '/public/apps/secret', 'tester')).status).toBe(200)
+  })
+})
+
+describe('request hardening', () => {
+  it('refuses cross-site writes', async () => {
+    const r = await call('POST', '/auth/logout', 'ownerA', {}, { Origin: 'https://evil.test' })
+    expect(r.status).toBe(403)
+    expect(await code(r)).toBe('cross_origin')
+    expect((await call('POST', '/auth/logout', 'ownerA', {}, { Origin: ORIGIN })).status).toBe(200)
+  })
+  it('refuses oversized JSON bodies', async () => {
+    const r = await call('POST', '/auth/login', undefined, { email: 'a@b.co', password: 'x'.repeat(70_000) })
+    expect(r.status).toBe(413)
+  })
+  it('sets security headers and hides internals', async () => {
+    const r = await call('GET', '/nope')
+    expect(r.headers.get('X-Content-Type-Options')).toBe('nosniff')
+    expect(await r.json()).toEqual({ error: 'not_found', message: 'Not found.' })
+  })
+})
+
+describe('cleanup', () => {
+  it('removes unfinished uploads and expired sessions, keeps real builds', async () => {
+    await env.BUILDS.put('builds/A/app1/orphan.apk', new Uint8Array([1]))
+    await env.DB.prepare(
+      "INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES ('old','u-ownerA',1,1)",
+    ).run()
+    await cleanup(env, Date.now() + 3 * 60 * 60 * 1000)
+    expect(await env.BUILDS.head('builds/A/app1/orphan.apk')).toBeNull()
+    expect(await env.BUILDS.head('builds/A/secret/b1.apk')).not.toBeNull()
+    expect(await env.DB.prepare("SELECT 1 FROM sessions WHERE id = 'old'").first()).toBeNull()
+  })
+  it('leaves fresh uploads alone', async () => {
+    await env.BUILDS.put('builds/A/app1/fresh.apk', new Uint8Array([1]))
+    await cleanup(env)
+    expect(await env.BUILDS.head('builds/A/app1/fresh.apk')).not.toBeNull()
+  })
+})
