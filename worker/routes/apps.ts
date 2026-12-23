@@ -93,6 +93,7 @@ apps.post('/', async (c) => {
   }
   const description = body.description ? v.text(body.description, 'description', { max: 300 }) : null
   const vis = visibility(body.visibility ?? 'public')
+  await rateLimit(c.env.KV, `app-create:${companyId}`, 30, 60 * 60)
   const db = c.env.DB
   if (
     await db
@@ -132,11 +133,19 @@ apps.post('/:id', async (c) => {
   const app = await ownApp(c, companyId)
   const name = v.text(body.name, 'name', { max: 60 })
   const description = body.description ? v.text(body.description, 'description', { max: 300 }) : null
-  await c.env.DB.prepare(
-    'UPDATE apps SET name = ?, description = ?, visibility = ?, keep_builds = ? WHERE id = ?',
-  )
-    .bind(name, description, visibility(body.visibility), keepBuilds(body.keepBuilds), app.id)
-    .run()
+  const vis = visibility(body.visibility)
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      'UPDATE apps SET name = ?, description = ?, visibility = ?, keep_builds = ? WHERE id = ?',
+    ).bind(name, description, vis, keepBuilds(body.keepBuilds), app.id),
+    auditStatement(c.env.DB, {
+      action: 'app.update',
+      companyId,
+      userId: c.get('user').id,
+      detail: { id: app.id, visibility: vis },
+      ip: clientIp(c),
+    }),
+  ])
   return c.json({ ok: true })
 })
 
@@ -225,6 +234,12 @@ apps.post('/:id/testers/remove', async (c) => {
 apps.put('/:id/icon', async (c) => {
   const companyId = await manager(c)
   const app = await ownApp(c, companyId)
+  await rateLimit(c.env.KV, `icon:${companyId}`, 30, 60 * 60)
+  // Refuse by the announced size before buffering anything, and discard the unread body.
+  if (!(Number(c.req.header('Content-Length')) <= ICON_MAX_BYTES)) {
+    await c.req.raw.body?.pipeTo(new WritableStream()).catch(() => {})
+    throw new ApiError(400, 'invalid_icon', 'Use a PNG, JPEG or WebP image up to 512 KB.')
+  }
   const bytes = new Uint8Array(await c.req.arrayBuffer())
   const type = sniffImage(bytes)
   if (!type || bytes.length > ICON_MAX_BYTES) {
