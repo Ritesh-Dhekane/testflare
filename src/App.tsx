@@ -49,7 +49,7 @@ export default function App() {
       />
       <Route path="/verify" element={<Verify me={me} onDone={refresh} />} />
       <Route
-        path="/"
+        path="/*"
         element={
           !me ? (
             <Navigate to="/signin" replace />
@@ -60,7 +60,6 @@ export default function App() {
           )
         }
       />
-      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )
 }

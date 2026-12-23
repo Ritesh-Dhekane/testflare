@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, putFile, type Me } from '../api'
+import { useToast } from '../components/Toast'
 
 export interface AppRow {
   id: string
@@ -14,6 +15,7 @@ export interface AppRow {
 }
 
 function AppItem({ app, canManage, reload }: { app: AppRow; canManage: boolean; reload: () => void }) {
+  const toast = useToast()
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const run = (fn: () => Promise<unknown>) =>
@@ -21,6 +23,7 @@ function AppItem({ app, canManage, reload }: { app: AppRow; canManage: boolean; 
       .then(() => {
         setError(null)
         setEditing(false)
+        toast('Saved')
         reload()
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Something went wrong.'))
