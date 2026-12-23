@@ -1,0 +1,238 @@
+import { Hono } from 'hono'
+import type { Context } from 'hono'
+import type { AppEnv } from '../env'
+import { auditStatement } from '../lib/audit'
+import { ApiError } from '../lib/errors'
+import { clientIp, readJson } from '../lib/http'
+import { currentUser, requireUser, requireVerified } from '../lib/session'
+import * as v from '../lib/validate'
+
+export const ICON_MAX_BYTES = 512 * 1024
+
+// Android package names: dot-separated segments, each starting with a letter, at least two segments.
+const PACKAGE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/
+
+/** Reads the type from the file's first bytes (never from the client's header), so only real images are stored. */
+export function sniffImage(b: Uint8Array): 'image/png' | 'image/jpeg' | 'image/webp' | null {
+  const at = (i: number, s: string) => [...s].every((ch, k) => b[i + k] === ch.charCodeAt(0))
+  if (b[0] === 0x89 && at(1, 'PNG')) return 'image/png'
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg'
+  if (at(0, 'RIFF') && at(8, 'WEBP')) return 'image/webp'
+  return null
+}
+
+const COLUMNS = `id, name, slug, package_name AS packageName, description, visibility, keep_builds AS keepBuilds,
+  icon_key IS NOT NULL AS hasIcon, archived_at AS archivedAt, created_at AS createdAt`
+
+async function member(c: Context<AppEnv>) {
+  const m = await c.env.DB.prepare(
+    'SELECT company_id, role FROM memberships WHERE user_id = ? ORDER BY created_at LIMIT 1',
+  )
+    .bind(c.get('user').id)
+    .first<{ company_id: string; role: string }>()
+  if (!m) throw new ApiError(404, 'no_company', 'You are not part of a company.')
+  return { companyId: m.company_id, canManage: m.role !== 'member' }
+}
+
+async function manager(c: Context<AppEnv>) {
+  const m = await member(c)
+  if (!m.canManage)
+    throw new ApiError(403, 'forbidden', 'Only the company owner or an admin can manage apps.')
+  return m.companyId
+}
+
+async function ownApp(c: Context<AppEnv>, companyId: string) {
+  const row = await c.env.DB.prepare(
+    'SELECT id, icon_key, archived_at FROM apps WHERE id = ? AND company_id = ?',
+  )
+    .bind(c.req.param('id'), companyId)
+    .first<{ id: string; icon_key: string | null; archived_at: number | null }>()
+  if (!row) throw new ApiError(404, 'not_found', 'App not found.')
+  return row
+}
+
+function visibility(value: unknown) {
+  if (value !== 'public' && value !== 'testers') {
+    throw new ApiError(400, 'invalid_visibility', 'Visibility must be public or testers.')
+  }
+  return value
+}
+
+function keepBuilds(value: unknown) {
+  const n = Number(value)
+  if (!Number.isInteger(n) || n < 1 || n > 100) {
+    throw new ApiError(400, 'invalid_keep_builds', 'Keep between 1 and 100 builds.')
+  }
+  return n
+}
+
+// Dashboard side: the company's apps.
+export const apps = new Hono<AppEnv>()
+apps.use(requireUser, requireVerified)
+
+apps.get('/', async (c) => {
+  const { companyId } = await member(c)
+  const { results } = await c.env.DB.prepare(
+    `SELECT ${COLUMNS} FROM apps WHERE company_id = ? ORDER BY created_at DESC`,
+  )
+    .bind(companyId)
+    .all()
+  return c.json({ apps: results })
+})
+
+apps.post('/', async (c) => {
+  const body = await readJson(c)
+  const companyId = await manager(c)
+  const name = v.text(body.name, 'name', { max: 60 })
+  const packageName = typeof body.packageName === 'string' ? body.packageName.trim() : ''
+  if (packageName.length > 150 || !PACKAGE.test(packageName)) {
+    throw new ApiError(400, 'invalid_package', 'Enter an Android package name, for example com.acme.app.')
+  }
+  const description = body.description ? v.text(body.description, 'description', { max: 300 }) : null
+  const vis = visibility(body.visibility ?? 'public')
+  const db = c.env.DB
+  if (
+    await db
+      .prepare('SELECT 1 FROM apps WHERE company_id = ? AND package_name = ?')
+      .bind(companyId, packageName)
+      .first()
+  ) {
+    throw new ApiError(409, 'package_taken', 'This package name already has an app.')
+  }
+  // The slug is the public URL and never changes. A taken slug gets a random suffix.
+  let slug = v.slugify(name)
+  if (await db.prepare('SELECT 1 FROM apps WHERE slug = ?').bind(slug).first()) {
+    slug = `${slug.slice(0, 33)}-${crypto.randomUUID().slice(0, 6)}`
+  }
+  const id = crypto.randomUUID()
+  await db.batch([
+    db
+      .prepare(
+        'INSERT INTO apps (id, company_id, name, slug, package_name, description, visibility, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .bind(id, companyId, name, slug, packageName, description, vis, Date.now()),
+    auditStatement(db, {
+      action: 'app.create',
+      companyId,
+      userId: c.get('user').id,
+      detail: { id, slug },
+      ip: clientIp(c),
+    }),
+  ])
+  return c.json({ id, slug }, 201)
+})
+
+// Name, description, visibility and the number of builds kept. The package name and slug stay fixed.
+apps.post('/:id', async (c) => {
+  const body = await readJson(c)
+  const companyId = await manager(c)
+  const app = await ownApp(c, companyId)
+  const name = v.text(body.name, 'name', { max: 60 })
+  const description = body.description ? v.text(body.description, 'description', { max: 300 }) : null
+  await c.env.DB.prepare(
+    'UPDATE apps SET name = ?, description = ?, visibility = ?, keep_builds = ? WHERE id = ?',
+  )
+    .bind(name, description, visibility(body.visibility), keepBuilds(body.keepBuilds), app.id)
+    .run()
+  return c.json({ ok: true })
+})
+
+for (const [path, archived] of [
+  ['archive', true],
+  ['unarchive', false],
+] as const) {
+  apps.post(`/:id/${path}`, async (c) => {
+    await readJson(c)
+    const companyId = await manager(c)
+    const app = await ownApp(c, companyId)
+    await c.env.DB.prepare('UPDATE apps SET archived_at = ? WHERE id = ?')
+      .bind(archived ? Date.now() : null, app.id)
+      .run()
+    await auditStatement(c.env.DB, {
+      action: archived ? 'app.archive' : 'app.unarchive',
+      companyId,
+      userId: c.get('user').id,
+      detail: { id: app.id },
+      ip: clientIp(c),
+    }).run()
+    return c.json({ ok: true })
+  })
+}
+
+// The icon is sent as the raw image (PNG, JPEG or WebP, up to 512 KB) and kept in R2.
+apps.put('/:id/icon', async (c) => {
+  const companyId = await manager(c)
+  const app = await ownApp(c, companyId)
+  const bytes = new Uint8Array(await c.req.arrayBuffer())
+  const type = sniffImage(bytes)
+  if (!type || bytes.length > ICON_MAX_BYTES) {
+    throw new ApiError(400, 'invalid_icon', 'Use a PNG, JPEG or WebP image up to 512 KB.')
+  }
+  const key = `icons/${companyId}/${app.id}`
+  await c.env.BUILDS.put(key, bytes, { httpMetadata: { contentType: type } })
+  await c.env.DB.prepare('UPDATE apps SET icon_key = ? WHERE id = ?').bind(key, app.id).run()
+  return c.json({ ok: true })
+})
+
+// Public side: what the install page needs. A "testers" app is only visible to its company's members and
+// invited testers (signed in); everyone else gets the same 404 as for an app that doesn't exist.
+export const publicApps = new Hono<AppEnv>()
+
+async function visibleApp(c: Context<AppEnv>) {
+  const app = await c.env.DB.prepare(
+    `SELECT id, company_id, name, slug, package_name AS packageName, description, visibility, icon_key
+     FROM apps WHERE slug = ? AND archived_at IS NULL`,
+  )
+    .bind(c.req.param('slug'))
+    .first<{
+      id: string
+      company_id: string
+      name: string
+      slug: string
+      packageName: string
+      description: string | null
+      visibility: string
+      icon_key: string | null
+    }>()
+  const notFound = new ApiError(404, 'not_found', 'App not found.')
+  if (!app) throw notFound
+  if (app.visibility === 'testers') {
+    const user = await currentUser(c)
+    const allowed =
+      user?.emailVerified &&
+      (await c.env.DB.prepare(
+        `SELECT 1 FROM memberships WHERE user_id = ?1 AND company_id = ?2
+         UNION SELECT 1 FROM testers WHERE app_id = ?3 AND email = ?4`,
+      )
+        .bind(user.id, app.company_id, app.id, user.email)
+        .first())
+    if (!allowed) throw notFound
+  }
+  return app
+}
+
+publicApps.get('/:slug', async (c) => {
+  const app = await visibleApp(c)
+  return c.json({
+    name: app.name,
+    slug: app.slug,
+    packageName: app.packageName,
+    description: app.description,
+    visibility: app.visibility,
+    hasIcon: app.icon_key !== null,
+  })
+})
+
+publicApps.get('/:slug/icon', async (c) => {
+  const app = await visibleApp(c)
+  const object = app.icon_key ? await c.env.BUILDS.get(app.icon_key) : null
+  if (!object) throw new ApiError(404, 'not_found', 'App has no icon.')
+  return new Response(object.body, {
+    headers: {
+      // Type was checked from the bytes on upload; nosniff stops a browser second-guessing it.
+      'Content-Type': object.httpMetadata?.contentType ?? 'application/octet-stream',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': app.visibility === 'public' ? 'public, max-age=300' : 'private, no-store',
+    },
+  })
+})

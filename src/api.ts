@@ -30,3 +30,17 @@ export interface Me {
   company: { id: string; name: string; slug: string; role: 'owner' | 'admin' | 'member' } | null
   subscription: Subscription
 }
+
+/** Sends a file as the raw body of a PUT (app icons). */
+export async function putFile(path: string, file: Blob): Promise<void> {
+  const res = await fetch(`/api${path}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    body: file,
+    credentials: 'same-origin',
+  })
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new ApiError(data.error ?? 'error', data.message ?? 'Upload failed. Please try again.')
+  }
+}
