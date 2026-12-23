@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router'
-import { api, ApiError } from '../api'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { api, ApiError, nextPath } from '../api'
 import GoogleButton, { GOOGLE_CLIENT_ID } from '../components/GoogleButton'
 import Turnstile from '../components/Turnstile'
 
@@ -8,6 +8,8 @@ import Turnstile from '../components/Turnstile'
 export default function AuthForm({ mode, onDone }: { mode: 'signup' | 'login'; onDone: () => void }) {
   const signup = mode === 'signup'
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const after = nextPath(params)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [token, setToken] = useState<string | null>(null)
@@ -19,7 +21,7 @@ export default function AuthForm({ mode, onDone }: { mode: 'signup' | 'login'; o
     try {
       await api('/auth/google', { credential })
       onDone()
-      navigate('/', { replace: true })
+      navigate(after, { replace: true })
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.')
     } finally {
@@ -35,7 +37,7 @@ export default function AuthForm({ mode, onDone }: { mode: 'signup' | 'login'; o
     try {
       await api(signup ? '/auth/signup' : '/auth/login', { ...form, turnstileToken: token })
       onDone()
-      navigate('/', { replace: true })
+      navigate(after, { replace: true })
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.')
       setToken(null)
@@ -100,11 +102,11 @@ export default function AuthForm({ mode, onDone }: { mode: 'signup' | 'login'; o
         <p className="muted switch">
           {signup ? (
             <>
-              Already have an account? <Link to="/signin">Sign in</Link>
+              Already have an account? <Link to={`/signin${location.search}`}>Sign in</Link>
             </>
           ) : (
             <>
-              New to TestFlare? <Link to="/signup">Create an account</Link>
+              New to TestFlare? <Link to={`/signup${location.search}`}>Create an account</Link>
             </>
           )}
         </p>

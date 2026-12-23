@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Navigate, Route, Routes } from 'react-router'
-import { api, type Me } from './api'
+import { Navigate, Route, Routes, useSearchParams } from 'react-router'
+import { api, nextPath, type Me } from './api'
+import AppPage from './pages/AppPage'
 import AuthForm from './pages/AuthForm'
 import Dashboard from './pages/Dashboard'
 import Verify from './pages/Verify'
@@ -19,16 +20,19 @@ function useMe() {
 
 export default function App() {
   const { me, refresh } = useMe()
+  const [params] = useSearchParams()
   if (me === undefined) return <div className="loading" aria-busy="true" />
+  const after = nextPath(params)
   return (
     <Routes>
+      <Route path="/a/:slug" element={<AppPage me={me} />} />
       <Route
         path="/signup"
-        element={me ? <Navigate to="/" replace /> : <AuthForm mode="signup" onDone={refresh} />}
+        element={me ? <Navigate to={after} replace /> : <AuthForm mode="signup" onDone={refresh} />}
       />
       <Route
         path="/signin"
-        element={me ? <Navigate to="/" replace /> : <AuthForm mode="login" onDone={refresh} />}
+        element={me ? <Navigate to={after} replace /> : <AuthForm mode="login" onDone={refresh} />}
       />
       <Route path="/verify" element={<Verify me={me} onDone={refresh} />} />
       <Route
