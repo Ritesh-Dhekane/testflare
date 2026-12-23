@@ -1,9 +1,11 @@
 import { Hono } from 'hono'
 import type { Context } from 'hono'
 import type { AppEnv } from '../env'
+import { androidVersion } from '../../shared/android'
 import { auditStatement } from '../lib/audit'
 import { ApiError } from '../lib/errors'
 import { clientIp, readJson } from '../lib/http'
+import { rateLimit } from '../lib/rateLimit'
 import { currentUser, requireUser, requireVerified } from '../lib/session'
 import * as v from '../lib/validate'
 
@@ -213,6 +215,14 @@ async function visibleApp(c: Context<AppEnv>) {
 
 publicApps.get('/:slug', async (c) => {
   const app = await visibleApp(c)
+  const { results } = await c.env.DB.prepare(
+    `SELECT b.id, b.version_name AS versionName, b.version_code AS versionCode, b.min_sdk AS minSdk, b.size,
+            b.notes, b.tags, b.channel, b.created_at AS createdAt,
+            (SELECT COUNT(*) FROM downloads d WHERE d.build_id = b.id) AS downloads
+     FROM builds b WHERE b.app_id = ? AND b.status = 'ready' ORDER BY b.created_at DESC, b.rowid DESC`,
+  )
+    .bind(app.id)
+    .all<{ minSdk: number | null; tags: string | null }>()
   return c.json({
     name: app.name,
     slug: app.slug,
@@ -220,6 +230,38 @@ publicApps.get('/:slug', async (c) => {
     description: app.description,
     visibility: app.visibility,
     hasIcon: app.icon_key !== null,
+    builds: results.map((b) => ({
+      ...b,
+      androidVersion: androidVersion(b.minSdk),
+      tags: b.tags ? JSON.parse(b.tags) : [],
+    })),
+  })
+})
+
+// The install file. The app's visibility check runs on every request (no link to leak), then the build is
+// streamed from R2 through the Worker. shortcut: no short-lived presigned R2 URL (needs an R2 S3 key);
+// switch to one when those credentials exist, the access check above stays the same.
+publicApps.get('/:slug/download/:buildId', async (c) => {
+  const app = await visibleApp(c)
+  await rateLimit(c.env.KV, `download:${clientIp(c)}`, 60, 60 * 60)
+  const build = await c.env.DB.prepare(
+    "SELECT id, r2_key, version_name FROM builds WHERE id = ? AND app_id = ? AND status = 'ready'",
+  )
+    .bind(c.req.param('buildId'), app.id)
+    .first<{ id: string; r2_key: string; version_name: string }>()
+  const object = build ? await c.env.BUILDS.get(build.r2_key) : null
+  if (!build || !object) throw new ApiError(404, 'not_found', 'Build not found.')
+  await c.env.DB.prepare('INSERT INTO downloads (build_id, at, country) VALUES (?, ?, ?)')
+    .bind(build.id, Date.now(), (c.req.raw as { cf?: { country?: string } }).cf?.country ?? null)
+    .run()
+  return new Response(object.body, {
+    headers: {
+      'Content-Type': 'application/vnd.android.package-archive',
+      'Content-Length': String(object.size),
+      'Content-Disposition': `attachment; filename="${app.slug}-${build.version_name.replace(/[^\w.-]/g, '_')}.apk"`,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+    },
   })
 })
 
