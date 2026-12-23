@@ -18,4 +18,7 @@ export interface SessionUser {
   emailVerified: boolean
 }
 
-export type AppEnv = { Bindings: Env; Variables: { user: SessionUser } }
+export type AppEnv = {
+  Bindings: Env
+  Variables: { user: SessionUser; token: { id: string; companyId: string; appId: string | null } }
+}

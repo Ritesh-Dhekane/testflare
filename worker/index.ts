@@ -4,6 +4,7 @@ import { secureHeaders } from 'hono/secure-headers'
 import type { AppEnv } from './env'
 import { ApiError } from './lib/errors'
 import { auth } from './routes/auth'
+import { tokenCheck, tokens } from './routes/tokens'
 import { company } from './routes/company'
 
 const app = new Hono<AppEnv>().basePath('/api')
@@ -18,6 +19,8 @@ app.use(async (c, next) => {
 app.get('/health', (c) => c.json({ ok: true }))
 app.route('/auth', auth)
 app.route('/company', company)
+app.route('/tokens', tokens)
+app.route('/token-check', tokenCheck)
 
 app.notFound((c) => c.json({ error: 'not_found', message: 'Not found.' }, 404))
 app.onError((err, c) => {
