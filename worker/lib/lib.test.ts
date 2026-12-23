@@ -13,6 +13,7 @@ import { subscriptionState, trialPeriod, TRIAL_DAYS } from './subscription'
 import { MAX_ATTEMPTS, newCode, rowProblem } from './verification'
 import { profileFromClaims } from './google'
 import { bearer, newToken, TOKEN_PREFIX, tokenAllowsApp, tokenExpiry } from './tokens'
+import { sniffImage } from '../routes/apps'
 import * as v from './validate'
 
 describe('passwords', () => {
@@ -146,5 +147,14 @@ describe('access tokens', () => {
     expect(tokenAllowsApp(null, 'a1')).toBe(true)
     expect(tokenAllowsApp('a1', 'a1')).toBe(true)
     expect(tokenAllowsApp('a2', 'a1')).toBe(false)
+  })
+})
+
+describe('app icons', () => {
+  it('recognises images by their first bytes only', () => {
+    expect(sniffImage(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10]))).toBe('image/png')
+    expect(sniffImage(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe('image/jpeg')
+    expect(sniffImage(new TextEncoder().encode('RIFF1234WEBPVP8 '))).toBe('image/webp')
+    expect(sniffImage(new TextEncoder().encode('<svg onload=alert(1)>'))).toBeNull()
   })
 })
