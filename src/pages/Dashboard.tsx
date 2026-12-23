@@ -84,11 +84,6 @@ export default function Dashboard({ me, onChange }: { me: Me; onChange: () => vo
       </header>
       <main className="dashboard">
         <h1>{me.company?.name ?? 'Your company'}</h1>
-        {!me.user.emailVerified && (
-          <p className="notice">
-            Email verification is coming next: you'll confirm {me.user.email} with a code.
-          </p>
-        )}
         <AccessCard me={me} onChange={onChange} />
         <section className="card">
           <h2>Apps</h2>

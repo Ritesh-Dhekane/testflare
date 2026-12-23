@@ -49,6 +49,15 @@ keys, which always pass.
 | `npm run build`                                        | Production build                  |
 | `npm run db:migrate:local`                             | Apply database migrations locally |
 
+## Email (Brevo)
+
+Verification emails go through [Brevo](https://www.brevo.com). Locally nothing is sent: the code and link are
+printed in the `npm run dev` console. For production:
+
+1. Create a Brevo account and verify a single sender address (no domain needed).
+2. Create an API key (SMTP & API > API keys).
+3. Set `MAIL_FROM` in `wrangler.jsonc` vars to the verified sender, and run `npx wrangler secret put BREVO_API_KEY`.
+
 ## Releases
 
 Work happens on `dev`. A release is a pull request from `dev` into `prod`; the **Checks** workflow must

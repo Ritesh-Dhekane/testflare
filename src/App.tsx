@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router'
 import { api, type Me } from './api'
 import AuthForm from './pages/AuthForm'
 import Dashboard from './pages/Dashboard'
+import Verify from './pages/Verify'
 
 // undefined while loading, null when signed out.
 function useMe() {
@@ -29,9 +30,18 @@ export default function App() {
         path="/signin"
         element={me ? <Navigate to="/" replace /> : <AuthForm mode="login" onDone={refresh} />}
       />
+      <Route path="/verify" element={<Verify me={me} onDone={refresh} />} />
       <Route
         path="/"
-        element={me ? <Dashboard me={me} onChange={refresh} /> : <Navigate to="/signin" replace />}
+        element={
+          !me ? (
+            <Navigate to="/signin" replace />
+          ) : !me.user.emailVerified ? (
+            <Navigate to="/verify" replace />
+          ) : (
+            <Dashboard me={me} onChange={refresh} />
+          )
+        }
       />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
