@@ -20,5 +20,10 @@ export interface SessionUser {
 
 export type AppEnv = {
   Bindings: Env
-  Variables: { user: SessionUser; token: { id: string; companyId: string; appId: string | null } }
+  Variables: {
+    user: SessionUser
+    token: { id: string; companyId: string; appId: string | null }
+    // Who is calling an upload route: a signed-in member (dashboard) or an access token (CI).
+    actor: { companyId: string; userId: string | null; tokenId: string | null; appScope: string | null }
+  }
 }

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api, ApiError, type Me, type Subscription } from '../api'
 import Apps from './Apps'
 import Tokens from './Tokens'
+import Upload from './Upload'
 
 const formatDate = (ms: number) =>
   new Date(ms).toLocaleString(undefined, {
@@ -89,6 +90,7 @@ export default function Dashboard({ me, onChange }: { me: Me; onChange: () => vo
         <AccessCard me={me} onChange={onChange} />
         <Tokens me={me} />
         <Apps me={me} />
+        <Upload me={me} />
       </main>
     </div>
   )
