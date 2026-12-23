@@ -74,6 +74,12 @@ Optional; the button is hidden until a client ID is set.
 
 An existing account with the same email is signed in; the email still has to be confirmed with the code or link.
 
+## Access tokens
+
+Owners and admins create tokens in the dashboard (shown once, stored as a SHA-256 hash, prefix `tf_live_`).
+Tokens expire no later than the company access period and can be revoked. Send one as
+`Authorization: Bearer <token>`; `GET /api/token-check` confirms it works.
+
 ## Releases
 
 Work happens on `dev`. A release is a pull request from `dev` into `prod`; the **Checks** workflow must
