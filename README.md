@@ -89,6 +89,39 @@ restored. Icons (PNG, JPEG or WebP, up to 512 KB) are checked by their first byt
 
 The install page reads `GET /api/public/apps/<slug>` and `/icon`.
 
+## Uploading builds
+
+From the dashboard (drop the APK, check its details, add notes) or from CI with an access token. Three steps:
+
+```bash
+TOKEN=tf_live_...                       # created under Access tokens
+HOST=https://your-testflare-host        # http://localhost:5173 in development
+APK=app-release.apk
+SIZE=$(stat -c %s "$APK")               # macOS: stat -f %z
+
+# 1. start: returns uploadId and uploadUrl
+curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"size\": $SIZE}" "$HOST/api/v1/apps/<app-slug>/builds"
+
+# 2. send the file as the raw body of a PUT to uploadUrl
+curl -s -H "Authorization: Bearer $TOKEN" -X PUT --data-binary @"$APK" "<uploadUrl>"
+
+# 3. finalize: TestFlare reads the version from the APK. All fields are optional.
+curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"notes": "Fixed login", "tags": ["Bug fixes"], "channel": "beta"}' "<uploadUrl>/finalize"
+```
+
+`GET /api/v1/apps/<app-slug>/builds` lists an app's builds. Errors are JSON, `{ "error": "<code>", "message": "..." }`.
+
+- Limits: files up to 100 MB (the Workers request limit); tags are Bug fixes, Security update, New feature,
+  Performance; channel is lower-case letters, digits and dashes.
+- The package inside the APK must match the app's package name, and a version code can only be uploaded once
+  per app (`package_mismatch`, `version_exists`). Only the newest builds are kept (set per app, default 20).
+- A token limited to one app can only upload to that app (`token_scope`). Uploads stop when the company's
+  access period ends (`access_ended`); install pages keep working.
+- The file goes through the Worker into R2, so no R2 credentials are needed locally. Direct-to-R2 presigned
+  URLs (for files over 100 MB) need an R2 API key and would only change `worker/lib/storage.ts`.
+
 ## Releases
 
 Work happens on `dev`. A release is a pull request from `dev` into `prod`; the **Checks** workflow must

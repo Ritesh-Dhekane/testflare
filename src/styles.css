@@ -218,3 +218,9 @@ button.link {
 code {
   word-break: break-all;
 }
+
+textarea {
+  width: 100%;
+  font: inherit;
+  margin: 8px 0;
+}
