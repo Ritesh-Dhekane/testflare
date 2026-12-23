@@ -8,6 +8,7 @@ import { rateLimit } from '../lib/rateLimit'
 import { endSession, requireUser, startSession } from '../lib/session'
 import { subscriptionState } from '../lib/subscription'
 import { passesTurnstile } from '../lib/turnstile'
+import { sendVerification, verifyCode, verifyLink } from '../lib/verification'
 import * as v from '../lib/validate'
 
 export const auth = new Hono<AppEnv>()
@@ -54,6 +55,8 @@ auth.post('/signup', async (c) => {
     auditStatement(db, { action: 'user.signup', companyId, userId, ip }),
   ])
   await startSession(c, userId)
+  // A failed email must not fail sign-up: the verify screen has a resend button.
+  await sendVerification(c, { id: userId, email }).catch((err) => console.error(err))
   return c.json({ ok: true }, 201)
 })
 
@@ -100,4 +103,28 @@ auth.get('/me', requireUser, async (c) => {
         .first<{ starts_at: number; ends_at: number }>()
     : null
   return c.json({ user, company, subscription: subscriptionState(subscription) })
+})
+
+// Email verification: a 6-digit code typed in, or the link from the same email.
+auth.post('/verify/send', requireUser, async (c) => {
+  const user = c.get('user')
+  if (user.emailVerified) return c.json({ ok: true })
+  await rateLimit(c.env.KV, `verify-send:${user.id}`, 10, 60 * 60)
+  await readJson(c)
+  await sendVerification(c, user)
+  return c.json({ ok: true })
+})
+
+auth.post('/verify/code', requireUser, async (c) => {
+  const user = c.get('user')
+  const body = await readJson(c)
+  if (!user.emailVerified) await verifyCode(c.env.DB, user.id, body.code)
+  return c.json({ ok: true })
+})
+
+auth.post('/verify/link', async (c) => {
+  await rateLimit(c.env.KV, `verify-link:${clientIp(c)}`, 20, 15 * 60)
+  const body = await readJson(c)
+  await verifyLink(c.env.DB, body.token)
+  return c.json({ ok: true })
 })
