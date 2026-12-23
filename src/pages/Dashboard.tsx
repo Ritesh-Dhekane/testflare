@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, ApiError, type Me, type Subscription } from '../api'
+import Apps from './Apps'
 import Tokens from './Tokens'
 
 const formatDate = (ms: number) =>
@@ -87,10 +88,7 @@ export default function Dashboard({ me, onChange }: { me: Me; onChange: () => vo
         <h1>{me.company?.name ?? 'Your company'}</h1>
         <AccessCard me={me} onChange={onChange} />
         <Tokens me={me} />
-        <section className="card">
-          <h2>Apps</h2>
-          <p className="muted">Creating apps and uploading builds arrive in the next steps.</p>
-        </section>
+        <Apps me={me} />
       </main>
     </div>
   )

@@ -80,6 +80,15 @@ Owners and admins create tokens in the dashboard (shown once, stored as a SHA-25
 Tokens expire no later than the company access period and can be revoked. Send one as
 `Authorization: Bearer <token>`; `GET /api/token-check` confirms it works.
 
+## Apps
+
+Owners and admins create apps (name, package name, optional description and icon). An app is **public**
+(anyone with the link) or **testers only** (company members and invited testers who are signed in; everyone
+else gets a 404). The slug (the public URL) and package name are fixed at creation. Apps can be archived and
+restored. Icons (PNG, JPEG or WebP, up to 512 KB) are checked by their first bytes and stored in R2.
+
+The install page reads `GET /api/public/apps/<slug>` and `/icon`.
+
 ## Releases
 
 Work happens on `dev`. A release is a pull request from `dev` into `prod`; the **Checks** workflow must
