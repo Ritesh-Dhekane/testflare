@@ -3,11 +3,11 @@ import type { AppEnv } from '../env'
 import { auditStatement } from '../lib/audit'
 import { ApiError } from '../lib/errors'
 import { clientIp, readJson } from '../lib/http'
-import { requireUser } from '../lib/session'
+import { requireUser, requireVerified } from '../lib/session'
 import { subscriptionState, trialPeriod } from '../lib/subscription'
 
 export const company = new Hono<AppEnv>()
-company.use(requireUser)
+company.use(requireUser, requireVerified)
 
 // Starts the company's 7-day access period. Owners and admins only; once per company for now.
 company.post('/subscription/start', async (c) => {

@@ -10,6 +10,7 @@ import {
 } from './crypto'
 import { ApiError } from './errors'
 import { subscriptionState, trialPeriod, TRIAL_DAYS } from './subscription'
+import { MAX_ATTEMPTS, newCode, rowProblem } from './verification'
 import * as v from './validate'
 
 describe('passwords', () => {
@@ -74,5 +75,18 @@ describe('validation', () => {
   it('makes URL slugs', () => {
     expect(v.slugify('Acme Labs Pvt. Ltd.')).toBe('acme-labs-pvt-ltd')
     expect(v.slugify('!!!')).toBe('company')
+  })
+})
+
+describe('email verification', () => {
+  it('makes 6-digit numeric codes', () => {
+    for (let i = 0; i < 50; i++) expect(newCode()).toMatch(/^\d{6}$/)
+  })
+
+  it('refuses expired codes and codes with too many attempts', () => {
+    const now = 1_000_000
+    expect(rowProblem({ expires_at: now + 1, attempts: 0 }, now)).toBeNull()
+    expect(rowProblem({ expires_at: now, attempts: 0 }, now)).toMatch(/expired/)
+    expect(rowProblem({ expires_at: now + 1, attempts: MAX_ATTEMPTS }, now)).toMatch(/Too many/)
   })
 })

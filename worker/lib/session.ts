@@ -48,3 +48,9 @@ export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
   c.set('user', user)
   await next()
 })
+
+// For everything except the verify screen itself: the email must be confirmed first.
+export const requireVerified = createMiddleware<AppEnv>(async (c, next) => {
+  if (!c.get('user').emailVerified) throw new ApiError(403, 'email_unverified', 'Verify your email first.')
+  await next()
+})

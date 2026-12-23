@@ -4,6 +4,9 @@ export interface Env {
   BUILDS: R2Bucket
   KV: KVNamespace
   TURNSTILE_SECRET: string
+  // Brevo API key and the verified sender address. Empty locally: emails are printed to the console.
+  BREVO_API_KEY?: string
+  MAIL_FROM: string
 }
 
 export interface SessionUser {
