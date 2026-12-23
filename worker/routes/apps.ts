@@ -5,6 +5,7 @@ import { androidVersion } from '../../shared/android'
 import { auditStatement } from '../lib/audit'
 import { ApiError } from '../lib/errors'
 import { clientIp, readJson } from '../lib/http'
+import { sendInvite } from '../lib/invites'
 import { rateLimit } from '../lib/rateLimit'
 import { currentUser, requireUser, requireVerified } from '../lib/session'
 import * as v from '../lib/validate'
@@ -161,6 +162,65 @@ for (const [path, archived] of [
   })
 }
 
+// Testers of a testers-only app, by email. Access is granted when that (verified) email signs in, so the
+// invitation is just a link to the app page; removing the row removes access at once.
+apps.get('/:id/testers', async (c) => {
+  const app = await ownApp(c, await manager(c))
+  const { results } = await c.env.DB.prepare(
+    'SELECT email, invited_at AS invitedAt, accepted_at AS acceptedAt FROM testers WHERE app_id = ? ORDER BY invited_at DESC',
+  )
+    .bind(app.id)
+    .all()
+  return c.json({ testers: results })
+})
+
+apps.post('/:id/testers', async (c) => {
+  const body = await readJson(c)
+  const companyId = await manager(c)
+  const app = await ownApp(c, companyId)
+  const email = v.email(body.email)
+  await rateLimit(c.env.KV, `invite:${companyId}`, 50, 60 * 60)
+  const db = c.env.DB
+  const info = await db
+    .prepare('SELECT name, slug FROM apps WHERE id = ?')
+    .bind(app.id)
+    .first<{ name: string; slug: string }>()
+  await db.batch([
+    db
+      .prepare(
+        'INSERT INTO testers (app_id, email, invited_by, invited_at) VALUES (?, ?, ?, ?) ON CONFLICT (app_id, email) DO UPDATE SET invited_at = excluded.invited_at',
+      )
+      .bind(app.id, email, c.get('user').id, Date.now()),
+    auditStatement(db, {
+      action: 'tester.invite',
+      companyId,
+      userId: c.get('user').id,
+      detail: { appId: app.id, email },
+      ip: clientIp(c),
+    }),
+  ])
+  await sendInvite(c.env, email, `test ${info!.name}`, `${new URL(c.req.url).origin}/a/${info!.slug}`)
+  return c.json({ ok: true }, 201)
+})
+
+apps.post('/:id/testers/remove', async (c) => {
+  const body = await readJson(c)
+  const companyId = await manager(c)
+  const app = await ownApp(c, companyId)
+  const email = v.email(body.email)
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM testers WHERE app_id = ? AND email = ?').bind(app.id, email),
+    auditStatement(c.env.DB, {
+      action: 'tester.remove',
+      companyId,
+      userId: c.get('user').id,
+      detail: { appId: app.id, email },
+      ip: clientIp(c),
+    }),
+  ])
+  return c.json({ ok: true })
+})
+
 // The icon is sent as the raw image (PNG, JPEG or WebP, up to 512 KB) and kept in R2.
 apps.put('/:id/icon', async (c) => {
   const companyId = await manager(c)
@@ -209,6 +269,12 @@ async function visibleApp(c: Context<AppEnv>) {
         .bind(user.id, app.company_id, app.id, user.email)
         .first())
     if (!allowed) throw notFound
+    // First visit by an invited tester: record that the invitation was used.
+    await c.env.DB.prepare(
+      'UPDATE testers SET user_id = ?, accepted_at = ? WHERE app_id = ? AND email = ? AND accepted_at IS NULL',
+    )
+      .bind(user.id, Date.now(), app.id, user.email)
+      .run()
   }
   return app
 }
