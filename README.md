@@ -140,3 +140,7 @@ pass before it can be merged. `prod` is protected: no direct pushes, force-pushe
 ## License
 
 [MIT](LICENSE)
+
+## Demo video
+
+`demo/testflare-demo.mp4` (about 1 minute) is recorded from the real app running locally: sign-up and email verification, creating apps, uploading an APK, access tokens, inviting testers and the public install page with its QR code. Re-record it with `node demo/record.mjs` (see the header of that file).
