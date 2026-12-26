@@ -12,6 +12,7 @@ export async function cleanup(env: Env, now = Date.now()) {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now),
     env.DB.prepare('DELETE FROM email_verifications WHERE expires_at < ?').bind(now),
+    env.DB.prepare('DELETE FROM password_resets WHERE expires_at < ?').bind(now),
   ])
   let cursor: string | undefined
   let seen = 0

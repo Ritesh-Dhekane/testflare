@@ -9,6 +9,7 @@ import { rateLimit } from '../lib/rateLimit'
 import { endSession, requireUser, startSession } from '../lib/session'
 import { subscriptionState } from '../lib/subscription'
 import { passesTurnstile } from '../lib/turnstile'
+import { resetPassword, sendPasswordReset } from '../lib/passwordReset'
 import { sendVerification, verifyCode, verifyLink } from '../lib/verification'
 import * as v from '../lib/validate'
 
@@ -143,6 +144,26 @@ auth.post('/login', async (c) => {
   }
   await auditStatement(c.env.DB, { action: 'user.login', userId: user.id, ip }).run()
   await startSession(c, user.id)
+  return c.json({ ok: true })
+})
+
+// Forgot password: always answers the same, whether or not the address has an account.
+auth.post('/forgot', async (c) => {
+  const ip = clientIp(c)
+  await rateLimit(c.env.KV, `forgot:${ip}`, 10, 60 * 60)
+  const body = await readJson(c)
+  const email = v.email(body.email)
+  await rateLimit(c.env.KV, `forgot-email:${email}`, 3, 60 * 60)
+  await sendPasswordReset(c, email, ip).catch((err) => console.error(err))
+  return c.json({ ok: true })
+})
+
+auth.post('/reset', async (c) => {
+  const ip = clientIp(c)
+  await rateLimit(c.env.KV, `reset:${ip}`, 20, 15 * 60)
+  const body = await readJson(c)
+  const password = v.password(body.password)
+  await resetPassword(c.env.DB, body.token, password, ip)
   return c.json({ ok: true })
 })
 
