@@ -304,6 +304,53 @@ describe('public pages', () => {
   })
 })
 
+describe('install links', () => {
+  const make = async (appId: string, hours?: number) => {
+    const r = await call('POST', `/apps/${appId}/links`, 'ownerA', hours === undefined ? {} : { hours })
+    expect(r.status).toBe(201)
+    const { path, expiresAt } = (await r.json()) as { path: string; expiresAt: number }
+    expect(expiresAt).toBeGreaterThan(Date.now())
+    return new URL(path, ORIGIN).searchParams.get('k')!
+  }
+  it('opens a testers-only app without signing in, until the link expires', async () => {
+    const k = await make('secret', 2)
+    expect(k.startsWith('tfl_')).toBe(true)
+    expect((await call('GET', `/public/apps/secret?k=${k}`)).status).toBe(200)
+    const dl = await call('GET', `/public/apps/secret/download/b1?k=${k}`)
+    expect(dl.status).toBe(200)
+    await dl.arrayBuffer()
+    expect(
+      (await call('GET', '/public/apps/secret', undefined, undefined, { 'X-Install-Key': k })).status,
+    ).toBe(200)
+    const audit = await env.DB.prepare("SELECT detail FROM audit_log WHERE action = 'link.create'").first<{
+      detail: string
+    }>()
+    expect(JSON.parse(audit!.detail)).toEqual({ appId: 'secret', hours: 2 })
+    expect(audit!.detail).not.toContain(k)
+    await env.KV.delete(`link:${await sha256(k)}`) // what KV does at expiry
+    expect((await call('GET', `/public/apps/secret?k=${k}`)).status).toBe(404)
+  })
+  it('refuses a missing, wrong or other-app link', async () => {
+    const other = await make('app2')
+    expect((await call('GET', '/public/apps/secret')).status).toBe(404)
+    expect((await call('GET', '/public/apps/secret?k=tfl_nope')).status).toBe(404)
+    expect((await call('GET', `/public/apps/secret?k=${other}`)).status).toBe(404)
+    expect((await call('GET', `/public/apps/secret/download/b1?k=${other}`)).status).toBe(404)
+    expect((await call('GET', `/public/apps/app2?k=${other}`)).status).toBe(200)
+  })
+  it('takes 1 to 168 hours', async () => {
+    for (const hours of [0, 169, 1.5, 'x']) {
+      const r = await call('POST', '/apps/secret/links', 'ownerA', { hours })
+      expect(r.status).toBe(400)
+      expect(await code(r)).toBe('invalid_hours')
+    }
+  })
+  it('is for owners and admins of the app company only', async () => {
+    expect((await call('POST', '/apps/secret/links', 'memberA', {})).status).toBe(403)
+    expect((await call('POST', '/apps/secret/links', 'adminB', {})).status).toBe(404)
+  })
+})
+
 describe('request hardening', () => {
   it('refuses cross-site writes', async () => {
     const r = await call('POST', '/auth/logout', 'ownerA', {}, { Origin: 'https://evil.test' })

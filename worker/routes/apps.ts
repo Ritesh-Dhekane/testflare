@@ -5,6 +5,7 @@ import { androidVersion } from '../../shared/android'
 import { auditStatement } from '../lib/audit'
 import { ApiError } from '../lib/errors'
 import { clientIp, readJson } from '../lib/http'
+import { createInstallLink, linkAllowsApp } from '../lib/installLinks'
 import { sendInvite } from '../lib/invites'
 import { parseRange } from '../lib/range'
 import { rateLimit } from '../lib/rateLimit'
@@ -231,6 +232,30 @@ apps.post('/:id/testers/remove', async (c) => {
   return c.json({ ok: true })
 })
 
+// A signed, time-limited link to a testers-only app. The token only appears in this response.
+apps.post('/:id/links', async (c) => {
+  const body = await readJson(c)
+  const companyId = await manager(c)
+  const app = await ownApp(c, companyId)
+  const hours = Number(body.hours ?? 24)
+  if (!Number.isInteger(hours) || hours < 1 || hours > 168) {
+    throw new ApiError(400, 'invalid_hours', 'Choose between 1 and 168 hours.')
+  }
+  await rateLimit(c.env.KV, `link:${companyId}`, 30, 60 * 60)
+  const info = await c.env.DB.prepare('SELECT slug FROM apps WHERE id = ?')
+    .bind(app.id)
+    .first<{ slug: string }>()
+  const { token, expiresAt } = await createInstallLink(c.env.KV, app.id, hours)
+  await auditStatement(c.env.DB, {
+    action: 'link.create',
+    companyId,
+    userId: c.get('user').id,
+    detail: { appId: app.id, hours },
+    ip: clientIp(c),
+  }).run()
+  return c.json({ path: `/a/${info!.slug}?k=${token}`, expiresAt }, 201)
+})
+
 // The icon is sent as the raw image (PNG, JPEG or WebP, up to 512 KB) and kept in R2.
 apps.put('/:id/icon', async (c) => {
   const companyId = await manager(c)
@@ -274,7 +299,9 @@ async function visibleApp(c: Context<AppEnv>) {
     }>()
   const notFound = new ApiError(404, 'not_found', 'App not found.')
   if (!app) throw notFound
-  if (app.visibility === 'testers') {
+  // A valid, unexpired link for this app opens it without signing in. Anything else falls through.
+  const link = c.req.query('k') ?? c.req.header('X-Install-Key')
+  if (app.visibility === 'testers' && !(await linkAllowsApp(c.env.KV, link, app.id))) {
     const user = await currentUser(c)
     const allowed =
       user?.emailVerified &&

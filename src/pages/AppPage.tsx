@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { api, ApiError, type Me } from '../api'
 import Qr from '../components/Qr'
 
@@ -50,16 +50,17 @@ function Notes({ build }: { build: Build }) {
 // asks for sign-in (or says the person has no access) instead of saying whether the app exists.
 export default function AppPage({ me }: { me: Me | null }) {
   const { slug = '' } = useParams()
+  const k = useSearchParams()[0].get('k')
   const [app, setApp] = useState<PublicApp | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
 
   useEffect(() => {
-    api<PublicApp>(`/public/apps/${encodeURIComponent(slug)}`)
+    api<PublicApp>(`/public/apps/${encodeURIComponent(slug)}${k ? `?k=${encodeURIComponent(k)}` : ''}`)
       .then(setApp)
       .catch((err) =>
         setError(err instanceof ApiError ? err : new ApiError('error', 'Could not load the app.')),
       )
-  }, [slug])
+  }, [slug, k])
 
   if (error) {
     return (
@@ -69,7 +70,9 @@ export default function AppPage({ me }: { me: Me | null }) {
         </Link>
         <section className="card">
           <h1>App not available</h1>
-          {error.code === 'not_found' ? (
+          {error.code === 'not_found' && k ? (
+            <p className="muted">This link has expired or is not valid. Ask for a new one.</p>
+          ) : error.code === 'not_found' ? (
             <p className="muted">
               This app does not exist, or it is only for invited testers.
               {me ? ` You are signed in as ${me.user.email}; ask for an invite to that address.` : ''}
@@ -89,6 +92,7 @@ export default function AppPage({ me }: { me: Me | null }) {
   if (!app) return <div className="loading" aria-busy="true" />
 
   const [latest, ...older] = app.builds
+  const key = k ? `?k=${encodeURIComponent(k)}` : ''
   const url = `/api/public/apps/${app.slug}/download/`
   const pageUrl = window.location.href
   return (
@@ -97,7 +101,7 @@ export default function AppPage({ me }: { me: Me | null }) {
         {app.hasIcon ? (
           <img
             className="store-icon"
-            src={`/api/public/apps/${app.slug}/icon`}
+            src={`/api/public/apps/${app.slug}/icon${key}`}
             alt=""
             width={96}
             height={96}
@@ -137,7 +141,7 @@ export default function AppPage({ me }: { me: Me | null }) {
             </li>
           </ul>
           <div className="install">
-            <a className="button primary big" href={url + latest.id}>
+            <a className="button primary big" href={url + latest.id + key}>
               Install
             </a>
             <figure className="qr-box">
@@ -167,7 +171,7 @@ export default function AppPage({ me }: { me: Me | null }) {
                       </span>
                       <Notes build={b} />
                     </div>
-                    <a href={url + b.id}>Download</a>
+                    <a href={url + b.id + key}>Download</a>
                   </li>
                 ))}
               </ul>
