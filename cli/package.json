@@ -1,0 +1,17 @@
+{
+  "name": "testflare-cli",
+  "version": "0.1.0",
+  "description": "Upload Android builds to TestFlare from the command line or CI",
+  "type": "module",
+  "bin": {
+    "testflare": "bin/testflare.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
+  "license": "MIT"
+}
