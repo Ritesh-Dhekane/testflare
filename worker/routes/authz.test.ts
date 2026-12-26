@@ -1,6 +1,6 @@
 // Authorization tests against the real Worker app with local (simulated) D1, KV and R2.
 /// <reference types="vite/client" />
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { getPlatformProxy } from 'wrangler'
 import { app } from '../index'
 import { cleanup } from '../lib/cleanup'
@@ -156,6 +156,26 @@ describe('sessions and roles', () => {
       await code(await call('POST', '/company/invites', 'memberA', { email: 'a@b.co', role: 'admin' })),
     ).toBe('forbidden')
     expect((await call('GET', '/tokens', 'ownerA')).status).toBe(200)
+  })
+  it('keeps dashboard uploads to owners and admins', async () => {
+    expect(await code(await call('POST', '/v1/apps/app1/builds', 'memberA', { size: 10 }))).toBe('forbidden')
+    expect((await call('POST', '/v1/apps/app1/builds', 'ownerA', { size: 10 })).status).toBe(201)
+  })
+  it('answers a wrong password and an unknown email alike', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ success: true })) // the Turnstile check
+    const wrong = await call('POST', '/auth/login', undefined, {
+      email: 'ownera@x.test',
+      password: 'nope-nope-nope',
+      turnstileToken: 't',
+    })
+    const unknown = await call('POST', '/auth/login', undefined, {
+      email: 'ghost@x.test',
+      password: 'nope-nope-nope',
+      turnstileToken: 't',
+    })
+    expect(wrong.status).toBe(401)
+    expect(unknown.status).toBe(401)
+    expect(await wrong.json()).toEqual(await unknown.json())
   })
 })
 

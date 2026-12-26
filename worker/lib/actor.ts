@@ -20,12 +20,15 @@ export const requireActor = createMiddleware<AppEnv>(async (c, next) => {
       const now = Date.now()
       const row = await db
         .prepare(
-          `SELECT m.company_id, (SELECT MAX(ends_at) FROM subscriptions s WHERE s.company_id = m.company_id AND s.starts_at <= ?1) AS ends
+          `SELECT m.company_id, m.role, (SELECT MAX(ends_at) FROM subscriptions s WHERE s.company_id = m.company_id AND s.starts_at <= ?1) AS ends
            FROM memberships m WHERE m.user_id = ?2 ORDER BY m.created_at LIMIT 1`,
         )
         .bind(now, c.get('user').id)
-        .first<{ company_id: string; ends: number | null }>()
+        .first<{ company_id: string; role: string; ends: number | null }>()
       if (!row) throw new ApiError(404, 'no_company', 'You are not part of a company.')
+      // Least privilege until the owner decides otherwise: plain members can't put builds in front of testers.
+      if (row.role === 'member')
+        throw new ApiError(403, 'forbidden', 'Only owners and admins can upload builds.')
       if (!row.ends || row.ends <= now) {
         throw new ApiError(403, 'access_ended', "Your company's access period has ended.")
       }

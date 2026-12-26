@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { api, ApiError, type Me } from '../api'
 
 // Email verification: type the 6-digit code, or arrive here from the emailed link (?token=...).
-export default function Verify({ me, onDone }: { me: Me | null; onDone: () => void }) {
+export default function Verify({ me, onDone }: { me: Me | null; onDone: () => void | Promise<void> }) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const token = params.get('token')
@@ -14,8 +14,8 @@ export default function Verify({ me, onDone }: { me: Me | null; onDone: () => vo
   useEffect(() => {
     if (!token) return
     api('/auth/verify/link', { token })
-      .then(() => {
-        onDone()
+      .then(async () => {
+        await onDone()
         navigate('/', { replace: true })
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not verify. Try again.'))
@@ -28,7 +28,7 @@ export default function Verify({ me, onDone }: { me: Me | null; onDone: () => vo
     setError(null)
     try {
       await api('/auth/verify/code', { code })
-      onDone()
+      await onDone() // wait for the verified state, or the dashboard bounces back here
       navigate('/', { replace: true })
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.')

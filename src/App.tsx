@@ -4,18 +4,23 @@ import { api, nextPath, type Me } from './api'
 import AppPage from './pages/AppPage'
 import AuthForm from './pages/AuthForm'
 import Dashboard from './pages/Dashboard'
+import ForgotPassword from './pages/ForgotPassword'
 import Join from './pages/Join'
+import ResetPassword from './pages/ResetPassword'
 import Verify from './pages/Verify'
 
 // undefined while loading, null when signed out.
 function useMe() {
   const [me, setMe] = useState<Me | null | undefined>(undefined)
-  const refresh = useCallback(() => {
-    api<Me>('/auth/me')
+  // Returns a promise so callers can wait for the new state before they navigate.
+  const refresh = useCallback(async () => {
+    await api<Me>('/auth/me')
       .then(setMe)
       .catch(() => setMe(null)) // signed out (or the API is unreachable): show sign-in
   }, [])
-  useEffect(refresh, [refresh])
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
   return { me, refresh }
 }
 
@@ -35,6 +40,8 @@ export default function App() {
         path="/signin"
         element={me ? <Navigate to={after} replace /> : <AuthForm mode="login" onDone={refresh} />}
       />
+      <Route path="/forgot" element={me ? <Navigate to="/" replace /> : <ForgotPassword />} />
+      <Route path="/reset" element={<ResetPassword onDone={refresh} />} />
       <Route
         path="/join"
         element={

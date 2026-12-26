@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import type { AppEnv } from '../env'
 import { auditStatement } from '../lib/audit'
-import { hashPassword, verifyPassword } from '../lib/crypto'
+import { DUMMY_HASH, hashPassword, verifyPassword } from '../lib/crypto'
 import { verifyGoogleCredential } from '../lib/google'
 import { ApiError } from '../lib/errors'
 import { clientIp, readJson } from '../lib/http'
@@ -9,6 +9,7 @@ import { rateLimit } from '../lib/rateLimit'
 import { endSession, requireUser, startSession } from '../lib/session'
 import { subscriptionState } from '../lib/subscription'
 import { passesTurnstile } from '../lib/turnstile'
+import { resetPassword, sendPasswordReset } from '../lib/passwordReset'
 import { sendVerification, verifyCode, verifyLink } from '../lib/verification'
 import * as v from '../lib/validate'
 
@@ -133,16 +134,37 @@ auth.post('/login', async (c) => {
   const user = await c.env.DB.prepare('SELECT id, password_hash FROM users WHERE email = ?')
     .bind(email)
     .first<{ id: string; password_hash: string | null }>()
+  // Always hash once, even with no such account, so response time doesn't reveal which emails exist.
   const ok =
-    user?.password_hash &&
     typeof body.password === 'string' &&
-    (await verifyPassword(body.password, user.password_hash))
+    (await verifyPassword(body.password, user?.password_hash || DUMMY_HASH)) &&
+    !!user?.password_hash
   if (!user || !ok) {
     await auditStatement(c.env.DB, { action: 'user.login_failed', userId: user?.id, ip }).run()
     throw new ApiError(401, 'invalid_credentials', 'Email or password is incorrect.')
   }
   await auditStatement(c.env.DB, { action: 'user.login', userId: user.id, ip }).run()
   await startSession(c, user.id)
+  return c.json({ ok: true })
+})
+
+// Forgot password: always answers the same, whether or not the address has an account.
+auth.post('/forgot', async (c) => {
+  const ip = clientIp(c)
+  await rateLimit(c.env.KV, `forgot:${ip}`, 10, 60 * 60)
+  const body = await readJson(c)
+  const email = v.email(body.email)
+  await rateLimit(c.env.KV, `forgot-email:${email}`, 3, 60 * 60)
+  await sendPasswordReset(c, email, ip).catch((err) => console.error(err))
+  return c.json({ ok: true })
+})
+
+auth.post('/reset', async (c) => {
+  const ip = clientIp(c)
+  await rateLimit(c.env.KV, `reset:${ip}`, 20, 15 * 60)
+  const body = await readJson(c)
+  const password = v.password(body.password)
+  await resetPassword(c.env.DB, body.token, password, ip)
   return c.json({ ok: true })
 })
 
