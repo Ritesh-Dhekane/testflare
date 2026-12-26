@@ -271,6 +271,28 @@ describe('public pages', () => {
     expect((await call('GET', '/public/apps/secret/download/b1', 'ownerA')).status).toBe(200)
     expect((await call('GET', '/public/apps/secret', 'memberA')).status).toBe(200) // company member
   })
+  it('serves byte ranges so a download can resume, and counts it once', async () => {
+    const count = async () =>
+      (await env.DB.prepare("SELECT COUNT(*) AS n FROM downloads WHERE build_id = 'b1'").first<{
+        n: number
+      }>())!.n
+    const before = await count()
+    const part = await call('GET', '/public/apps/secret/download/b1', 'ownerA', undefined, {
+      Range: 'bytes=1-',
+    })
+    expect(part.status).toBe(206)
+    expect(part.headers.get('Content-Range')).toBe('bytes 1-2/3')
+    expect(new Uint8Array(await part.arrayBuffer())).toEqual(new Uint8Array([2, 3]))
+    expect(await count()).toBe(before)
+    const bad = await call('GET', '/public/apps/secret/download/b1', 'ownerA', undefined, {
+      Range: 'bytes=9-',
+    })
+    expect(bad.status).toBe(416)
+    const full = await call('GET', '/public/apps/secret/download/b1', 'ownerA')
+    expect(full.headers.get('Accept-Ranges')).toBe('bytes')
+    await full.arrayBuffer()
+    expect(await count()).toBe(before + 1)
+  })
   it('needs the tester to have verified the invited email', async () => {
     await user('tester', 'B', 'member', false)
     await env.DB.prepare(

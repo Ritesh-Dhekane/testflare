@@ -6,6 +6,7 @@ import { auditStatement } from '../lib/audit'
 import { ApiError } from '../lib/errors'
 import { clientIp, readJson } from '../lib/http'
 import { sendInvite } from '../lib/invites'
+import { parseRange } from '../lib/range'
 import { rateLimit } from '../lib/rateLimit'
 import { currentUser, requireUser, requireVerified } from '../lib/session'
 import * as v from '../lib/validate'
@@ -330,15 +331,30 @@ publicApps.get('/:slug/download/:buildId', async (c) => {
   )
     .bind(c.req.param('buildId'), app.id)
     .first<{ id: string; r2_key: string; version_name: string }>()
-  const object = build ? await c.env.BUILDS.get(build.r2_key) : null
-  if (!build || !object) throw new ApiError(404, 'not_found', 'Build not found.')
-  await c.env.DB.prepare('INSERT INTO downloads (build_id, at, country) VALUES (?, ?, ?)')
-    .bind(build.id, Date.now(), (c.req.raw as { cf?: { country?: string } }).cf?.country ?? null)
-    .run()
+  const head = build ? await c.env.BUILDS.head(build.r2_key) : null
+  if (!build || !head) throw new ApiError(404, 'not_found', 'Build not found.')
+  const range = parseRange(c.req.header('Range'), head.size)
+  if (range === 'unsatisfiable') {
+    return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${head.size}` } })
+  }
+  const object = await c.env.BUILDS.get(
+    build.r2_key,
+    range ? { range: { offset: range.start, length: range.end - range.start + 1 } } : undefined,
+  )
+  if (!object) throw new ApiError(404, 'not_found', 'Build not found.')
+  // A resumed download (Range from a later byte) is the same download, so it isn't counted again.
+  if (!range || range.start === 0) {
+    await c.env.DB.prepare('INSERT INTO downloads (build_id, at, country) VALUES (?, ?, ?)')
+      .bind(build.id, Date.now(), (c.req.raw as { cf?: { country?: string } }).cf?.country ?? null)
+      .run()
+  }
   return new Response(object.body, {
+    status: range ? 206 : 200,
     headers: {
       'Content-Type': 'application/vnd.android.package-archive',
-      'Content-Length': String(object.size),
+      'Content-Length': String(range ? range.end - range.start + 1 : head.size),
+      ...(range && { 'Content-Range': `bytes ${range.start}-${range.end}/${head.size}` }),
+      'Accept-Ranges': 'bytes',
       'Content-Disposition': `attachment; filename="${app.slug}-${build.version_name.replace(/[^\w.-]/g, '_')}.apk"`,
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'private, no-store',
