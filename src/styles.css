@@ -163,6 +163,9 @@ button.link {
   display: grid;
   gap: 16px;
 }
+.dashboard > * {
+  min-width: 0;
+}
 .notice {
   margin: 0;
   padding: 10px 14px;
@@ -203,7 +206,22 @@ button.link {
 
 .row {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
+}
+.row input,
+.row select {
+  min-width: 0;
+}
+.row input {
+  flex: 1 1 8rem;
+}
+label.link {
+  display: inline;
+  color: var(--accent);
+  font-weight: 400;
+  padding-left: 12px;
+  cursor: pointer;
 }
 
 .tokens {
@@ -416,6 +434,9 @@ a.button.primary {
   }
   .row {
     flex-direction: column;
+  }
+  .row input {
+    flex: none;
   }
 }
 .toast {
