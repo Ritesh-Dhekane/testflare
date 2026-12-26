@@ -31,8 +31,8 @@ function mockFetch(finalize = () => Response.json({ versionName: '1.2', versionC
 
 describe('parseArgs', () => {
   it('reads positionals, values and inline values', () => {
-    const a = parseArgs(['upload', 'a.apk', '--app', 'x', '--notes=hi there', '--channel', 'beta'])
-    expect(a).toMatchObject({ positional: ['upload', 'a.apk'], app: 'x', notes: 'hi there', channel: 'beta' })
+    const a = parseArgs(['upload', 'a.apk', '--app', 'x', '--notes=hi there', '--channel', 'qa'])
+    expect(a).toMatchObject({ positional: ['upload', 'a.apk'], app: 'x', notes: 'hi there', channel: 'qa' })
   })
 
   it('treats --notes-from-git range as optional', () => {
@@ -117,7 +117,7 @@ describe('notes', () => {
 describe('upload', () => {
   it('runs start, PUT and finalize in order with headers and body', async () => {
     const { calls, impl } = mockFetch()
-    const result = await upload({ ...base, notes: 'n', tags: ['Performance'], channel: 'beta' }, impl)
+    const result = await upload({ ...base, notes: 'n', tags: ['Performance'], channel: 'qa' }, impl)
     expect(calls.map((c) => c.init.method)).toEqual(['POST', 'PUT', 'POST'])
     expect(calls[0].url).toBe('https://tf.example.com/api/v1/apps/demo/builds')
     expect(JSON.parse(calls[0].init.body)).toEqual({ size: 9 })
@@ -125,7 +125,7 @@ describe('upload', () => {
     expect(calls[1].init.headers['Content-Length']).toBe('9')
     expect(calls[1].body).toBe('hello apk')
     expect(calls[2].url).toBe('https://tf.example.com/api/v1/uploads/u1/finalize')
-    expect(JSON.parse(calls[2].init.body)).toEqual({ notes: 'n', tags: ['Performance'], channel: 'beta' })
+    expect(JSON.parse(calls[2].init.body)).toEqual({ notes: 'n', tags: ['Performance'], channel: 'qa' })
     for (const c of calls) {
       expect(c.init.headers.Authorization).toBe('Bearer secret')
       expect(c.init.headers['X-TestFlare-Client']).toBe('cli')
@@ -150,7 +150,7 @@ describe('upload', () => {
     [{ file: join(dir, 'missing.apk') }, 'File not found'],
     [{ file: join(dir, 'a.zip') }, 'must end in .apk'],
     [{ tags: ['Nope'] }, 'Unknown tag "Nope"'],
-    [{ channel: 'Beta!' }, 'Channel is lower-case'],
+    [{ channel: 'beta' }, 'Channel is dev, qa or release'],
     [{ app: '' }, 'Missing --app'],
     [{ token: '' }, 'Missing token'],
     [{ host: '' }, 'Missing host'],

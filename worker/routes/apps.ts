@@ -2,10 +2,13 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 import type { AppEnv } from '../env'
 import { androidVersion } from '../../shared/android'
+import { CHANNELS } from '../../shared/channels'
 import { auditStatement } from '../lib/audit'
 import { ApiError } from '../lib/errors'
 import { clientIp, readJson } from '../lib/http'
+import { createInstallLink, linkAllowsApp } from '../lib/installLinks'
 import { sendInvite } from '../lib/invites'
+import { parseRange } from '../lib/range'
 import { rateLimit } from '../lib/rateLimit'
 import { currentUser, requireUser, requireVerified } from '../lib/session'
 import * as v from '../lib/validate'
@@ -230,6 +233,30 @@ apps.post('/:id/testers/remove', async (c) => {
   return c.json({ ok: true })
 })
 
+// A signed, time-limited link to a testers-only app. The token only appears in this response.
+apps.post('/:id/links', async (c) => {
+  const body = await readJson(c)
+  const companyId = await manager(c)
+  const app = await ownApp(c, companyId)
+  const hours = Number(body.hours ?? 24)
+  if (!Number.isInteger(hours) || hours < 1 || hours > 168) {
+    throw new ApiError(400, 'invalid_hours', 'Choose between 1 and 168 hours.')
+  }
+  await rateLimit(c.env.KV, `link:${companyId}`, 30, 60 * 60)
+  const info = await c.env.DB.prepare('SELECT slug FROM apps WHERE id = ?')
+    .bind(app.id)
+    .first<{ slug: string }>()
+  const { token, expiresAt } = await createInstallLink(c.env.KV, app.id, hours)
+  await auditStatement(c.env.DB, {
+    action: 'link.create',
+    companyId,
+    userId: c.get('user').id,
+    detail: { appId: app.id, hours },
+    ip: clientIp(c),
+  }).run()
+  return c.json({ path: `/a/${info!.slug}?k=${token}`, expiresAt }, 201)
+})
+
 // The icon is sent as the raw image (PNG, JPEG or WebP, up to 512 KB) and kept in R2.
 apps.put('/:id/icon', async (c) => {
   const companyId = await manager(c)
@@ -273,7 +300,9 @@ async function visibleApp(c: Context<AppEnv>) {
     }>()
   const notFound = new ApiError(404, 'not_found', 'App not found.')
   if (!app) throw notFound
-  if (app.visibility === 'testers') {
+  // A valid, unexpired link for this app opens it without signing in. Anything else falls through.
+  const link = c.req.query('k') ?? c.req.header('X-Install-Key')
+  if (app.visibility === 'testers' && !(await linkAllowsApp(c.env.KV, link, app.id))) {
     const user = await currentUser(c)
     const allowed =
       user?.emailVerified &&
@@ -303,7 +332,10 @@ publicApps.get('/:slug', async (c) => {
      FROM builds b WHERE b.app_id = ? AND b.status = 'ready' ORDER BY b.created_at DESC, b.rowid DESC`,
   )
     .bind(app.id)
-    .all<{ minSdk: number | null; tags: string | null }>()
+    .all<{ minSdk: number | null; tags: string | null; channel: string }>()
+  // Counts over every ready build, so the page can show tabs; the page does the filtering.
+  const channels: Record<string, number> = Object.fromEntries(CHANNELS.map((ch) => [ch, 0]))
+  for (const b of results) channels[b.channel] = (channels[b.channel] ?? 0) + 1
   return c.json({
     name: app.name,
     slug: app.slug,
@@ -311,6 +343,7 @@ publicApps.get('/:slug', async (c) => {
     description: app.description,
     visibility: app.visibility,
     hasIcon: app.icon_key !== null,
+    channels,
     builds: results.map((b) => ({
       ...b,
       androidVersion: androidVersion(b.minSdk),
@@ -330,15 +363,30 @@ publicApps.get('/:slug/download/:buildId', async (c) => {
   )
     .bind(c.req.param('buildId'), app.id)
     .first<{ id: string; r2_key: string; version_name: string }>()
-  const object = build ? await c.env.BUILDS.get(build.r2_key) : null
-  if (!build || !object) throw new ApiError(404, 'not_found', 'Build not found.')
-  await c.env.DB.prepare('INSERT INTO downloads (build_id, at, country) VALUES (?, ?, ?)')
-    .bind(build.id, Date.now(), (c.req.raw as { cf?: { country?: string } }).cf?.country ?? null)
-    .run()
+  const head = build ? await c.env.BUILDS.head(build.r2_key) : null
+  if (!build || !head) throw new ApiError(404, 'not_found', 'Build not found.')
+  const range = parseRange(c.req.header('Range'), head.size)
+  if (range === 'unsatisfiable') {
+    return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${head.size}` } })
+  }
+  const object = await c.env.BUILDS.get(
+    build.r2_key,
+    range ? { range: { offset: range.start, length: range.end - range.start + 1 } } : undefined,
+  )
+  if (!object) throw new ApiError(404, 'not_found', 'Build not found.')
+  // A resumed download (Range from a later byte) is the same download, so it isn't counted again.
+  if (!range || range.start === 0) {
+    await c.env.DB.prepare('INSERT INTO downloads (build_id, at, country) VALUES (?, ?, ?)')
+      .bind(build.id, Date.now(), (c.req.raw as { cf?: { country?: string } }).cf?.country ?? null)
+      .run()
+  }
   return new Response(object.body, {
+    status: range ? 206 : 200,
     headers: {
       'Content-Type': 'application/vnd.android.package-archive',
-      'Content-Length': String(object.size),
+      'Content-Length': String(range ? range.end - range.start + 1 : head.size),
+      ...(range && { 'Content-Range': `bytes ${range.start}-${range.end}/${head.size}` }),
+      'Accept-Ranges': 'bytes',
       'Content-Disposition': `attachment; filename="${app.slug}-${build.version_name.replace(/[^\w.-]/g, '_')}.apk"`,
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'private, no-store',

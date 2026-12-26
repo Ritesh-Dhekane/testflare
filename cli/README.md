@@ -27,7 +27,7 @@ arguments can show up in process lists and CI logs.
 ```
 testflare upload app-release.apk --app my-app
 testflare upload app-release.apk --app my-app --notes "Faster start-up" --tags "Performance"
-testflare upload app-release.apk --app my-app --channel beta
+testflare upload app-release.apk --app my-app --channel qa
 testflare upload app-release.apk --app my-app --notes-from-git
 testflare upload app-release.apk --app my-app --notes-from-git v1.2.0..HEAD
 ```
@@ -37,8 +37,8 @@ skipped, duplicates removed, 2000 characters at most). Without a range it uses t
 tag, or the last 20 commits when there are no tags. Tags are suggested from the commit prefixes (`fix`,
 `feat`, `perf`, and the word "security") unless you pass `--tags`. `--notes` always wins over git notes.
 
-Allowed tags: Bug fixes, Security update, New feature, Performance. A channel is lower-case letters,
-digits and dashes, up to 20 characters (default `release`).
+Allowed tags: Bug fixes, Security update, New feature, Performance. A channel is `dev`, `qa` or
+`release` (default `release`).
 
 ## Exit codes
 

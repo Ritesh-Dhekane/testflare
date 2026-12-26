@@ -271,6 +271,28 @@ describe('public pages', () => {
     expect((await call('GET', '/public/apps/secret/download/b1', 'ownerA')).status).toBe(200)
     expect((await call('GET', '/public/apps/secret', 'memberA')).status).toBe(200) // company member
   })
+  it('serves byte ranges so a download can resume, and counts it once', async () => {
+    const count = async () =>
+      (await env.DB.prepare("SELECT COUNT(*) AS n FROM downloads WHERE build_id = 'b1'").first<{
+        n: number
+      }>())!.n
+    const before = await count()
+    const part = await call('GET', '/public/apps/secret/download/b1', 'ownerA', undefined, {
+      Range: 'bytes=1-',
+    })
+    expect(part.status).toBe(206)
+    expect(part.headers.get('Content-Range')).toBe('bytes 1-2/3')
+    expect(new Uint8Array(await part.arrayBuffer())).toEqual(new Uint8Array([2, 3]))
+    expect(await count()).toBe(before)
+    const bad = await call('GET', '/public/apps/secret/download/b1', 'ownerA', undefined, {
+      Range: 'bytes=9-',
+    })
+    expect(bad.status).toBe(416)
+    const full = await call('GET', '/public/apps/secret/download/b1', 'ownerA')
+    expect(full.headers.get('Accept-Ranges')).toBe('bytes')
+    await full.arrayBuffer()
+    expect(await count()).toBe(before + 1)
+  })
   it('needs the tester to have verified the invited email', async () => {
     await user('tester', 'B', 'member', false)
     await env.DB.prepare(
@@ -279,6 +301,53 @@ describe('public pages', () => {
     expect((await call('GET', '/public/apps/secret', 'tester')).status).toBe(404)
     await env.DB.prepare("UPDATE users SET email_verified_at = 1 WHERE id = 'u-tester'").run()
     expect((await call('GET', '/public/apps/secret', 'tester')).status).toBe(200)
+  })
+})
+
+describe('install links', () => {
+  const make = async (appId: string, hours?: number) => {
+    const r = await call('POST', `/apps/${appId}/links`, 'ownerA', hours === undefined ? {} : { hours })
+    expect(r.status).toBe(201)
+    const { path, expiresAt } = (await r.json()) as { path: string; expiresAt: number }
+    expect(expiresAt).toBeGreaterThan(Date.now())
+    return new URL(path, ORIGIN).searchParams.get('k')!
+  }
+  it('opens a testers-only app without signing in, until the link expires', async () => {
+    const k = await make('secret', 2)
+    expect(k.startsWith('tfl_')).toBe(true)
+    expect((await call('GET', `/public/apps/secret?k=${k}`)).status).toBe(200)
+    const dl = await call('GET', `/public/apps/secret/download/b1?k=${k}`)
+    expect(dl.status).toBe(200)
+    await dl.arrayBuffer()
+    expect(
+      (await call('GET', '/public/apps/secret', undefined, undefined, { 'X-Install-Key': k })).status,
+    ).toBe(200)
+    const audit = await env.DB.prepare("SELECT detail FROM audit_log WHERE action = 'link.create'").first<{
+      detail: string
+    }>()
+    expect(JSON.parse(audit!.detail)).toEqual({ appId: 'secret', hours: 2 })
+    expect(audit!.detail).not.toContain(k)
+    await env.KV.delete(`link:${await sha256(k)}`) // what KV does at expiry
+    expect((await call('GET', `/public/apps/secret?k=${k}`)).status).toBe(404)
+  })
+  it('refuses a missing, wrong or other-app link', async () => {
+    const other = await make('app2')
+    expect((await call('GET', '/public/apps/secret')).status).toBe(404)
+    expect((await call('GET', '/public/apps/secret?k=tfl_nope')).status).toBe(404)
+    expect((await call('GET', `/public/apps/secret?k=${other}`)).status).toBe(404)
+    expect((await call('GET', `/public/apps/secret/download/b1?k=${other}`)).status).toBe(404)
+    expect((await call('GET', `/public/apps/app2?k=${other}`)).status).toBe(200)
+  })
+  it('takes 1 to 168 hours', async () => {
+    for (const hours of [0, 169, 1.5, 'x']) {
+      const r = await call('POST', '/apps/secret/links', 'ownerA', { hours })
+      expect(r.status).toBe(400)
+      expect(await code(r)).toBe('invalid_hours')
+    }
+  })
+  it('is for owners and admins of the app company only', async () => {
+    expect((await call('POST', '/apps/secret/links', 'memberA', {})).status).toBe(403)
+    expect((await call('POST', '/apps/secret/links', 'adminB', {})).status).toBe(404)
   })
 })
 
@@ -315,5 +384,58 @@ describe('cleanup', () => {
     await env.BUILDS.put('builds/A/app1/fresh.apk', new Uint8Array([1]))
     await cleanup(env)
     expect(await env.BUILDS.head('builds/A/app1/fresh.apk')).not.toBeNull()
+  })
+})
+
+describe('channels', () => {
+  const addBuild = (id: string, appId: string, code: number, channel: string) =>
+    env.DB.prepare(
+      "INSERT INTO builds (id, app_id, version_name, version_code, size, r2_key, source, status, channel, created_at) VALUES (?,?,?,?,3,?,'web','ready',?,?)",
+    )
+      .bind(id, appId, String(code), code, `builds/A/${appId}/${id}.apk`, channel, code)
+      .run()
+
+  it('accepts only dev, qa and release when finishing an upload', async () => {
+    // The channel is checked before the file is read, so a real APK is not needed to see the verdict.
+    const started = (await (
+      await call('POST', '/v1/apps/app2/builds', ids.tokenAll, { size: 10 })
+    ).json()) as {
+      uploadId: string
+    }
+    const fin = (body: unknown) =>
+      call('POST', `/v1/uploads/${started.uploadId}/finalize`, ids.tokenAll, body)
+    expect(await code(await fin({ channel: 'beta' }))).toBe('invalid_channel')
+    expect(await code(await fin({ channel: 'QA' }))).toBe('invalid_channel')
+    // Valid and omitted values get past the channel check and stop at the missing file.
+    expect(await code(await fin({ channel: 'qa' }))).toBe('not_uploaded')
+    expect(await code(await fin({}))).toBe('not_uploaded')
+  })
+
+  it('filters the build list by channel', async () => {
+    await addBuild('c1', 'app1', 11, 'dev')
+    await addBuild('c2', 'app1', 12, 'qa')
+    await addBuild('c3', 'app1', 13, 'qa')
+    await addBuild('c4', 'app1', 14, 'release')
+    const list = async (query: string) =>
+      (
+        (await (await call('GET', `/v1/apps/app1/builds${query}`, ids.tokenAll)).json()) as {
+          builds: { id: string; channel: string }[]
+        }
+      ).builds
+    expect((await list('')).length).toBeGreaterThanOrEqual(4)
+    expect((await list('?channel=qa')).map((b) => b.id).sort()).toEqual(['c2', 'c3'])
+    expect((await list('?channel=dev')).map((b) => b.id)).toEqual(['c1'])
+    expect(await code(await call('GET', '/v1/apps/app1/builds?channel=beta', ids.tokenAll))).toBe(
+      'invalid_channel',
+    )
+  })
+
+  it('counts ready builds per channel on the public page', async () => {
+    const page = (await (await call('GET', '/public/apps/app1')).json()) as {
+      channels: Record<string, number>
+      builds: unknown[]
+    }
+    expect(page.channels).toEqual({ dev: 1, qa: 2, release: 1 })
+    expect(page.builds).toHaveLength(4)
   })
 })

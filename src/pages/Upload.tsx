@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type DragEvent, type FormEvent } from 'react'
 import { api, ApiError, type Me } from '../api'
 import { blobReader, MAX_APK_BYTES, readApkInfo, type ApkInfo } from '../../shared/apk'
+import { CHANNELS, type Channel } from '../../shared/channels'
 import type { AppRow } from './Apps'
 
 const TAGS = ['Bug fixes', 'Security update', 'New feature', 'Performance']
-const CHANNELS = ['release', 'beta', 'nightly']
+const LABELS: Record<Channel, string> = { dev: 'Dev', qa: 'QA', release: 'Release' }
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`
 
 interface Build {
@@ -168,7 +169,9 @@ export default function Upload({ me }: { me: Me }) {
           <div className="row">
             <select name="channel" defaultValue="release" aria-label="Channel">
               {CHANNELS.map((c) => (
-                <option key={c}>{c}</option>
+                <option key={c} value={c}>
+                  {LABELS[c]}
+                </option>
               ))}
             </select>
             <button className="primary" disabled={progress !== null}>
@@ -186,8 +189,8 @@ export default function Upload({ me }: { me: Me }) {
         <ul className="tokens">
           {builds.map((b) => (
             <li key={b.id}>
-              <strong>{b.versionName}</strong> ({b.versionCode}) · {mb(b.size)} · {b.channel} ·{' '}
-              {new Date(b.createdAt).toLocaleDateString()}
+              <strong>{b.versionName}</strong> ({b.versionCode}) · {mb(b.size)} ·{' '}
+              {LABELS[b.channel as Channel] ?? b.channel} · {new Date(b.createdAt).toLocaleDateString()}
               {b.tags.map((t) => (
                 <span key={t} className="badge">
                   {t}

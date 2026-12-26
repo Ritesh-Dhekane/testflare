@@ -14,6 +14,62 @@ export interface AppRow {
   archivedAt: number | null
 }
 
+// A time-limited install link for a testers-only app; the token is only shown here, once.
+function ShareLink({ appId }: { appId: string }) {
+  const [hours, setHours] = useState(24)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [link, setLink] = useState<{ url: string; expiresAt: number } | null>(null)
+  const toast = useToast()
+
+  async function create() {
+    setBusy(true)
+    setError(null)
+    try {
+      const r = await api<{ path: string; expiresAt: number }>(`/apps/${appId}/links`, { hours })
+      setLink({ url: window.location.origin + r.path, expiresAt: r.expiresAt })
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not create the link.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="row">
+      <select value={hours} onChange={(e) => setHours(Number(e.target.value))} aria-label="Link lasts">
+        <option value={1}>1 hour</option>
+        <option value={24}>24 hours</option>
+        <option value={168}>7 days</option>
+      </select>
+      <button onClick={create} disabled={busy}>
+        {busy ? 'Creating…' : 'Share link'}
+      </button>
+      {link && (
+        <>
+          <input readOnly value={link.url} aria-label="Install link" onFocus={(e) => e.target.select()} />
+          <button
+            onClick={() =>
+              navigator.clipboard
+                .writeText(link.url)
+                .then(() => toast('Copied'))
+                .catch(() => setError('Could not copy. Select the link and copy it.'))
+            }
+          >
+            Copy
+          </button>
+          <span className="muted">Expires {new Date(link.expiresAt).toLocaleString()}</span>
+        </>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
 function AppItem({ app, canManage, reload }: { app: AppRow; canManage: boolean; reload: () => void }) {
   const toast = useToast()
   const [editing, setEditing] = useState(false)
@@ -73,6 +129,7 @@ function AppItem({ app, canManage, reload }: { app: AppRow; canManage: boolean; 
           </label>
         </div>
       )}
+      {canManage && app.visibility === 'testers' && <ShareLink appId={app.id} />}
       {editing && (
         <form className="row" onSubmit={save}>
           <input name="name" defaultValue={app.name} required maxLength={60} aria-label="Name" />

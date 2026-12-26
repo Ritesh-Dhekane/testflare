@@ -30,7 +30,7 @@ inputs:
     required: false
     default: ''
   channel:
-    description: 'Channel name: lower-case letters, digits and dashes. Default release.'
+    description: 'Channel: dev, qa or release. Default release.'
     required: false
     default: ''
 

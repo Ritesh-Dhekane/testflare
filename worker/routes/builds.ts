@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 import type { AppEnv } from '../env'
 import { ApkError, MAX_APK_BYTES, readApkInfo } from '../../shared/apk'
+import { CHANNELS, type Channel } from '../../shared/channels'
 import { requireActor } from '../lib/actor'
 import { auditStatement } from '../lib/audit'
 import { ApiError } from '../lib/errors'
@@ -51,14 +52,19 @@ async function pending(c: Context<AppEnv>) {
   return p
 }
 
+const invalidChannel = () => new ApiError(400, 'invalid_channel', 'Channel is dev, qa or release.')
+const isChannel = (value: unknown): value is Channel => CHANNELS.includes(value as Channel)
+
 builds.get('/apps/:app/builds', async (c) => {
   const app = await callerApp(c, c.req.param('app'))
+  const channel = c.req.query('channel')
+  if (channel !== undefined && !isChannel(channel)) throw invalidChannel()
   const { results } = await c.env.DB.prepare(
     `SELECT id, version_name AS versionName, version_code AS versionCode, min_sdk AS minSdk,
             target_sdk AS targetSdk, size, notes, tags, channel, source, created_at AS createdAt
-     FROM builds WHERE app_id = ? AND status = 'ready' ORDER BY created_at DESC`,
+     FROM builds WHERE app_id = ?1 AND status = 'ready' AND (?2 IS NULL OR channel = ?2) ORDER BY created_at DESC`,
   )
-    .bind(app.id)
+    .bind(app.id, channel ?? null)
     .all<{ tags: string | null }>()
   return c.json({ builds: results.map((b) => ({ ...b, tags: b.tags ? JSON.parse(b.tags) : [] })) })
 })
@@ -127,9 +133,7 @@ builds.post('/uploads/:id/finalize', async (c) => {
     throw new ApiError(400, 'invalid_tags', `Tags can be: ${TAGS.join(', ')}.`)
   }
   const channel = body.channel === undefined ? 'release' : body.channel
-  if (typeof channel !== 'string' || !/^[a-z0-9-]{1,20}$/.test(channel)) {
-    throw new ApiError(400, 'invalid_channel', 'Channel is lower-case letters, digits and dashes (up to 20).')
-  }
+  if (!isChannel(channel)) throw invalidChannel()
 
   const db = c.env.DB
   const head = await c.env.BUILDS.head(p.key)

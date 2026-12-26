@@ -133,6 +133,104 @@ company.post('/invites/revoke', async (c) => {
   return c.json({ ok: true })
 })
 
+const AUDIT_PAGE = 50
+// Nothing secret is stored in audit details today; this keeps it that way if a later entry adds one.
+const SECRET_KEY = /token$|^code$|secret|password|hash/i
+
+function auditDetail(text: string | null): unknown {
+  if (!text) return null
+  try {
+    const parsed: unknown = JSON.parse(text)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return Object.fromEntries(Object.entries(parsed).filter(([k]) => !SECRET_KEY.test(k)))
+    }
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+// The company's activity log, newest first, 50 per page. `before` is the id to continue from.
+company.get('/audit', async (c) => {
+  const companyId = await admin(c)
+  const filter = c.req.query('action')
+  if (filter !== undefined && !/^[a-z_.]{1,30}$/.test(filter)) {
+    throw new ApiError(400, 'invalid_filter', 'Unknown activity filter.')
+  }
+  const beforeText = c.req.query('before')
+  const before = beforeText === undefined ? Number.MAX_SAFE_INTEGER : Number(beforeText)
+  if (!Number.isInteger(before) || before < 1) {
+    throw new ApiError(400, 'invalid_before', 'Invalid page position.')
+  }
+  const { results } = await c.env.DB.prepare(
+    `SELECT a.id, a.action, a.detail, a.ip, a.at, u.email AS userEmail
+     FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+     WHERE a.company_id = ? AND a.id < ? AND (? IS NULL OR a.action LIKE ? ESCAPE '\\')
+     ORDER BY a.id DESC LIMIT ?`,
+  )
+    .bind(
+      companyId,
+      before,
+      filter ?? null,
+      filter === undefined ? null : `${filter.replace(/_/g, '\\_')}%`,
+      AUDIT_PAGE,
+    )
+    .all<{
+      id: number
+      action: string
+      detail: string | null
+      ip: string | null
+      at: number
+      userEmail: string | null
+    }>()
+  const entries = results.map((r) => ({ ...r, detail: auditDetail(r.detail) }))
+  return c.json({ entries, next: entries.length === AUDIT_PAGE ? entries[entries.length - 1].id : null })
+})
+
+async function companyInfo(c: Context<AppEnv>) {
+  const m = await c.env.DB.prepare(
+    `SELECT c.id, c.name, c.slug, m.role FROM memberships m JOIN companies c ON c.id = m.company_id
+     WHERE m.user_id = ? ORDER BY m.created_at LIMIT 1`,
+  )
+    .bind(c.get('user').id)
+    .first<{ id: string; name: string; slug: string; role: string }>()
+  if (!m) throw new ApiError(404, 'no_company', 'You are not part of a company.')
+  return m
+}
+
+company.get('/settings', async (c) => {
+  const info = await companyInfo(c)
+  if (info.role === 'member') {
+    throw new ApiError(403, 'forbidden', 'Only the company owner or an admin can do this.')
+  }
+  const sub = await c.env.DB.prepare(
+    'SELECT starts_at, ends_at FROM subscriptions WHERE company_id = ? ORDER BY ends_at DESC LIMIT 1',
+  )
+    .bind(info.id)
+    .first<{ starts_at: number; ends_at: number }>()
+  return c.json({ name: info.name, slug: info.slug, role: info.role, subscription: subscriptionState(sub) })
+})
+
+// Renaming is for the owner only; the slug (and so every install link) stays as it is.
+company.post('/settings', async (c) => {
+  const body = await readJson(c)
+  const info = await companyInfo(c)
+  if (info.role !== 'owner') throw new ApiError(403, 'forbidden', 'Only the company owner can do this.')
+  const name = v.text(body.name, 'company name', { min: 2, max: 60 })
+  const db = c.env.DB
+  await db.batch([
+    db.prepare('UPDATE companies SET name = ? WHERE id = ?').bind(name, info.id),
+    auditStatement(db, {
+      action: 'company.rename',
+      companyId: info.id,
+      userId: c.get('user').id,
+      detail: { from: info.name, to: name },
+      ip: clientIp(c),
+    }),
+  ])
+  return c.json({ name })
+})
+
 // The signed-in, verified user joins every company that invited their email. The invitation is
 // matched on the verified address only, so a link alone gives nothing to anyone else.
 // shortcut: users have one active company (the oldest membership), so a joined company is stored as the
