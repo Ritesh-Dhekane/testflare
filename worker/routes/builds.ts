@@ -69,6 +69,30 @@ builds.get('/apps/:app/builds', async (c) => {
   return c.json({ builds: results.map((b) => ({ ...b, tags: b.tags ? JSON.parse(b.tags) : [] })) })
 })
 
+builds.post('/apps/:app/builds/:id/delete', async (c) => {
+  const app = await callerApp(c, c.req.param('app'))
+  const actor = c.get('actor')
+  const id = c.req.param('id')
+  const build = await c.env.DB.prepare(
+    'SELECT r2_key, version_name AS versionName, version_code AS versionCode FROM builds WHERE id = ? AND app_id = ?',
+  )
+    .bind(id, app.id)
+    .first<{ r2_key: string; versionName: string; versionCode: number }>()
+  if (!build) throw new ApiError(404, 'not_found', 'Build not found.')
+  await c.env.BUILDS.delete(build.r2_key)
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM builds WHERE id = ?').bind(id),
+    auditStatement(c.env.DB, {
+      action: 'build.delete',
+      companyId: actor.companyId,
+      userId: actor.userId,
+      detail: { app: app.id, versionName: build.versionName, versionCode: build.versionCode },
+      ip: clientIp(c),
+    }),
+  ])
+  return c.json({ ok: true })
+})
+
 // 1. Start: says how big the file is and gets the URL to send it to.
 builds.post('/apps/:app/builds', async (c) => {
   const body = await readJson(c)
