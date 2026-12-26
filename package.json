@@ -24,9 +24,11 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.64.0",
     "@cloudflare/workers-types": "^5.20261019.1",
+    "@testing-library/react": "^16.3.3",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "jsdom": "^27.0.1",
     "oxlint": "^1.88.0",
     "prettier": "^3.9.10",
     "typescript": "^7.0.2",

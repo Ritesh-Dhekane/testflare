@@ -5,7 +5,13 @@ import GoogleButton, { GOOGLE_CLIENT_ID } from '../components/GoogleButton'
 import Turnstile from '../components/Turnstile'
 
 // Sign up and sign in share one form: sign up adds name and company.
-export default function AuthForm({ mode, onDone }: { mode: 'signup' | 'login'; onDone: () => void }) {
+export default function AuthForm({
+  mode,
+  onDone,
+}: {
+  mode: 'signup' | 'login'
+  onDone: () => void | Promise<void>
+}) {
   const signup = mode === 'signup'
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -20,7 +26,7 @@ export default function AuthForm({ mode, onDone }: { mode: 'signup' | 'login'; o
     setError(null)
     try {
       await api('/auth/google', { credential })
-      onDone()
+      await onDone()
       navigate(after, { replace: true })
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.')
@@ -36,7 +42,7 @@ export default function AuthForm({ mode, onDone }: { mode: 'signup' | 'login'; o
     setError(null)
     try {
       await api(signup ? '/auth/signup' : '/auth/login', { ...form, turnstileToken: token })
-      onDone()
+      await onDone()
       navigate(after, { replace: true })
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.')
@@ -84,6 +90,11 @@ export default function AuthForm({ mode, onDone }: { mode: 'signup' | 'login'; o
           />
           {signup && <span className="hint">At least 10 characters.</span>}
         </label>
+        {!signup && (
+          <p className="muted switch">
+            <Link to="/forgot">Forgot your password?</Link>
+          </p>
+        )}
         <Turnstile onToken={setToken} resetKey={resetKey} />
         {error && (
           <p className="error" role="alert">
