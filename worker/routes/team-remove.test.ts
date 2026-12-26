@@ -115,4 +115,21 @@ describe('POST /company/members/remove', () => {
   it('refuses members', async () => {
     expect((await remove('member', 'admin@x.test')).status).toBe(403)
   })
+
+  it('revokes the access tokens the removed member created', async () => {
+    const ins =
+      'INSERT INTO api_tokens (id, company_id, name, prefix, token_hash, expires_at, created_by, created_at) VALUES (?,?,?,?,?,?,?,1)'
+    await user('member3', 'A', 'member')
+    await env.DB.batch([
+      env.DB.prepare(ins).bind('t-mine', 'A', 'mine', 'tf_live_aaaa', 'h1', Date.now() + DAY, 'u-member3'),
+      env.DB.prepare(ins).bind('t-other', 'A', 'other', 'tf_live_bbbb', 'h2', Date.now() + DAY, 'u-owner'),
+    ])
+    expect((await remove('owner', 'member3@x.test')).status).toBe(200)
+    const revoked = async (id: string) =>
+      (await env.DB.prepare('SELECT revoked_at FROM api_tokens WHERE id = ?')
+        .bind(id)
+        .first<{ revoked_at: number | null }>())!.revoked_at
+    expect(await revoked('t-mine')).not.toBeNull()
+    expect(await revoked('t-other')).toBeNull()
+  })
 })

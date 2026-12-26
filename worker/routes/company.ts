@@ -158,6 +158,12 @@ company.post('/members/remove', async (c) => {
   }
   await db.batch([
     db.prepare('DELETE FROM memberships WHERE company_id = ? AND user_id = ?').bind(companyId, target.id),
+    // Access tokens they made stop working too: they could still upload with a token they copied.
+    db
+      .prepare(
+        'UPDATE api_tokens SET revoked_at = ? WHERE company_id = ? AND created_by = ? AND revoked_at IS NULL',
+      )
+      .bind(Date.now(), companyId, target.id),
     auditStatement(db, {
       action: 'team.remove',
       companyId,
