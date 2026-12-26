@@ -132,6 +132,14 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 - The file goes through the Worker into R2, so no R2 credentials are needed locally. Direct-to-R2 presigned
   URLs (for files over 100 MB) need an R2 API key and would only change `worker/lib/storage.ts`.
 
+## Command line and CI
+
+The `cli/` folder has a command line tool that wraps these three steps (Node 20 or newer, no dependencies):
+`node cli/bin/testflare.mjs upload app-release.apk --app my-app --notes-from-git`. Set `TESTFLARE_HOST` and
+`TESTFLARE_TOKEN` in the environment. [cli/README.md](cli/README.md) lists the options. The repository's
+`action.yml` is a GitHub Action that runs the same command, and [docs/ci.md](docs/ci.md) has workflow examples
+for GitHub Actions, GitLab CI, a generic shell and curl.
+
 ## Releases
 
 Work happens on `dev`. A release is a pull request from `dev` into `prod`; the **Checks** workflow must
