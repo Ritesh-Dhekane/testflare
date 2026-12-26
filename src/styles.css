@@ -459,3 +459,19 @@ table.activity td {
   border-bottom: 1px solid var(--border, rgba(128, 128, 128, 0.25));
   vertical-align: top;
 }
+.tabs {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 16px;
+}
+.tab {
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+.tab[aria-selected='true'] {
+  border-color: currentColor;
+  font-weight: 600;
+}

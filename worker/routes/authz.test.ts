@@ -386,3 +386,56 @@ describe('cleanup', () => {
     expect(await env.BUILDS.head('builds/A/app1/fresh.apk')).not.toBeNull()
   })
 })
+
+describe('channels', () => {
+  const addBuild = (id: string, appId: string, code: number, channel: string) =>
+    env.DB.prepare(
+      "INSERT INTO builds (id, app_id, version_name, version_code, size, r2_key, source, status, channel, created_at) VALUES (?,?,?,?,3,?,'web','ready',?,?)",
+    )
+      .bind(id, appId, String(code), code, `builds/A/${appId}/${id}.apk`, channel, code)
+      .run()
+
+  it('accepts only dev, qa and release when finishing an upload', async () => {
+    // The channel is checked before the file is read, so a real APK is not needed to see the verdict.
+    const started = (await (
+      await call('POST', '/v1/apps/app2/builds', ids.tokenAll, { size: 10 })
+    ).json()) as {
+      uploadId: string
+    }
+    const fin = (body: unknown) =>
+      call('POST', `/v1/uploads/${started.uploadId}/finalize`, ids.tokenAll, body)
+    expect(await code(await fin({ channel: 'beta' }))).toBe('invalid_channel')
+    expect(await code(await fin({ channel: 'QA' }))).toBe('invalid_channel')
+    // Valid and omitted values get past the channel check and stop at the missing file.
+    expect(await code(await fin({ channel: 'qa' }))).toBe('not_uploaded')
+    expect(await code(await fin({}))).toBe('not_uploaded')
+  })
+
+  it('filters the build list by channel', async () => {
+    await addBuild('c1', 'app1', 11, 'dev')
+    await addBuild('c2', 'app1', 12, 'qa')
+    await addBuild('c3', 'app1', 13, 'qa')
+    await addBuild('c4', 'app1', 14, 'release')
+    const list = async (query: string) =>
+      (
+        (await (await call('GET', `/v1/apps/app1/builds${query}`, ids.tokenAll)).json()) as {
+          builds: { id: string; channel: string }[]
+        }
+      ).builds
+    expect((await list('')).length).toBeGreaterThanOrEqual(4)
+    expect((await list('?channel=qa')).map((b) => b.id).sort()).toEqual(['c2', 'c3'])
+    expect((await list('?channel=dev')).map((b) => b.id)).toEqual(['c1'])
+    expect(await code(await call('GET', '/v1/apps/app1/builds?channel=beta', ids.tokenAll))).toBe(
+      'invalid_channel',
+    )
+  })
+
+  it('counts ready builds per channel on the public page', async () => {
+    const page = (await (await call('GET', '/public/apps/app1')).json()) as {
+      channels: Record<string, number>
+      builds: unknown[]
+    }
+    expect(page.channels).toEqual({ dev: 1, qa: 2, release: 1 })
+    expect(page.builds).toHaveLength(4)
+  })
+})

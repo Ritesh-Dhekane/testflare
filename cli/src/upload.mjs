@@ -3,6 +3,8 @@ import { stat } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 
 export const MAX_APK_BYTES = 104857600
+// Same list as shared/channels.ts; the CLI has no dependencies, so it keeps its own copy.
+const CHANNELS = ['dev', 'qa', 'release']
 export const TAGS = ['Bug fixes', 'Security update', 'New feature', 'Performance']
 
 export class UploadError extends Error {}
@@ -31,8 +33,8 @@ export async function validate(opts) {
   if (!opts.token) throw new UploadError('Missing token. Set TESTFLARE_TOKEN or use --token.')
   const bad = (opts.tags ?? []).find((t) => !TAGS.includes(t))
   if (bad) throw new UploadError(`Unknown tag "${bad}". Tags can be: ${TAGS.join(', ')}.`)
-  if (opts.channel !== undefined && !/^[a-z0-9-]{1,20}$/.test(opts.channel)) {
-    throw new UploadError('Channel is lower-case letters, digits and dashes (up to 20).')
+  if (opts.channel !== undefined && !CHANNELS.includes(opts.channel)) {
+    throw new UploadError('Channel is dev, qa or release.')
   }
   return fileSize(opts.file)
 }

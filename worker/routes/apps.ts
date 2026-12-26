@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 import type { AppEnv } from '../env'
 import { androidVersion } from '../../shared/android'
+import { CHANNELS } from '../../shared/channels'
 import { auditStatement } from '../lib/audit'
 import { ApiError } from '../lib/errors'
 import { clientIp, readJson } from '../lib/http'
@@ -331,7 +332,10 @@ publicApps.get('/:slug', async (c) => {
      FROM builds b WHERE b.app_id = ? AND b.status = 'ready' ORDER BY b.created_at DESC, b.rowid DESC`,
   )
     .bind(app.id)
-    .all<{ minSdk: number | null; tags: string | null }>()
+    .all<{ minSdk: number | null; tags: string | null; channel: string }>()
+  // Counts over every ready build, so the page can show tabs; the page does the filtering.
+  const channels: Record<string, number> = Object.fromEntries(CHANNELS.map((ch) => [ch, 0]))
+  for (const b of results) channels[b.channel] = (channels[b.channel] ?? 0) + 1
   return c.json({
     name: app.name,
     slug: app.slug,
@@ -339,6 +343,7 @@ publicApps.get('/:slug', async (c) => {
     description: app.description,
     visibility: app.visibility,
     hasIcon: app.icon_key !== null,
+    channels,
     builds: results.map((b) => ({
       ...b,
       androidVersion: androidVersion(b.minSdk),

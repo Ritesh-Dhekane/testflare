@@ -118,13 +118,13 @@ curl -s -H "Authorization: Bearer $TOKEN" -X PUT --data-binary @"$APK" "<uploadU
 
 # 3. finalize: TestFlare reads the version from the APK. All fields are optional.
 curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"notes": "Fixed login", "tags": ["Bug fixes"], "channel": "beta"}' "<uploadUrl>/finalize"
+  -d '{"notes": "Fixed login", "tags": ["Bug fixes"], "channel": "qa"}' "<uploadUrl>/finalize"
 ```
 
 `GET /api/v1/apps/<app-slug>/builds` lists an app's builds. Errors are JSON, `{ "error": "<code>", "message": "..." }`.
 
 - Limits: files up to 100 MB (the Workers request limit); tags are Bug fixes, Security update, New feature,
-  Performance; channel is lower-case letters, digits and dashes.
+  Performance; channel is dev, qa or release (default release).
 - The package inside the APK must match the app's package name, and a version code can only be uploaded once
   per app (`package_mismatch`, `version_exists`). Only the newest builds are kept (set per app, default 20).
 - A token limited to one app can only upload to that app (`token_scope`). Uploads stop when the company's

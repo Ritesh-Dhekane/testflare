@@ -10,7 +10,7 @@ Options:
   --notes "text"             What's new text
   --notes-from-git [range]   Build the notes from commit subjects (default: since the last tag)
   --tags "Bug fixes,..."     Bug fixes, Security update, New feature, Performance
-  --channel <name>           Channel (default: release)
+  --channel <name>           dev, qa or release (default: release)
   --host <url>               TestFlare address (or env TESTFLARE_HOST)
   --token <token>            API token (prefer env TESTFLARE_TOKEN)
   --help, --version

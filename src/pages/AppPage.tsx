@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { api, ApiError, type Me } from '../api'
 import Qr from '../components/Qr'
+import type { Channel } from '../../shared/channels'
 
 interface Build {
   id: string
@@ -22,8 +23,13 @@ interface PublicApp {
   description: string | null
   visibility: 'public' | 'testers'
   hasIcon: boolean
+  channels: Record<Channel, number>
   builds: Build[]
 }
+
+const LABELS: Record<Channel, string> = { dev: 'Dev', qa: 'QA', release: 'Release' }
+// Tab order: the channel testers want most comes first.
+const TABS: Channel[] = ['release', 'qa', 'dev']
 
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`
 const day = (ms: number) =>
@@ -53,6 +59,7 @@ export default function AppPage({ me }: { me: Me | null }) {
   const k = useSearchParams()[0].get('k')
   const [app, setApp] = useState<PublicApp | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
+  const [picked, setPicked] = useState<Channel | null>(null)
 
   useEffect(() => {
     api<PublicApp>(`/public/apps/${encodeURIComponent(slug)}${k ? `?k=${encodeURIComponent(k)}` : ''}`)
@@ -91,7 +98,10 @@ export default function AppPage({ me }: { me: Me | null }) {
   }
   if (!app) return <div className="loading" aria-busy="true" />
 
-  const [latest, ...older] = app.builds
+  const have = TABS.filter((ch) => app.channels[ch] > 0)
+  // Release if it has builds, else the first channel that does.
+  const channel = picked ?? (app.channels.release > 0 ? 'release' : (have[0] ?? 'release'))
+  const [latest, ...older] = app.builds.filter((b) => b.channel === channel)
   const key = k ? `?k=${encodeURIComponent(k)}` : ''
   const url = `/api/public/apps/${app.slug}/download/`
   const pageUrl = window.location.href
@@ -118,8 +128,27 @@ export default function AppPage({ me }: { me: Me | null }) {
         </div>
       </header>
 
+      {have.length > 1 && (
+        <div className="tabs" role="tablist" aria-label="Channel">
+          {TABS.map((ch) => (
+            <button
+              key={ch}
+              type="button"
+              role="tab"
+              aria-selected={ch === channel}
+              className={ch === channel ? 'tab active' : 'tab'}
+              onClick={() => setPicked(ch)}
+            >
+              {LABELS[ch]} <span className="muted">{app.channels[ch]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {!latest ? (
-        <p className="card muted">No builds yet. Check back soon.</p>
+        <p className="card muted">
+          {app.builds.length ? 'No builds in this channel yet.' : 'No builds yet. Check back soon.'}
+        </p>
       ) : (
         <>
           <ul className="facts">

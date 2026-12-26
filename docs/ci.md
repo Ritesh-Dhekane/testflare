@@ -42,7 +42,7 @@ jobs:
           notes-from-git: 'true'
           # notes-range: v1.2.0..HEAD
           # tags: "Bug fixes,Performance"
-          # channel: beta
+          # channel: qa
 ```
 
 Inputs: `apk`, `app`, `host`, `token` (required); `notes`, `notes-from-git` (default `false`), `notes-range`,
