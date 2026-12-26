@@ -151,4 +151,4 @@ pass before it can be merged. `prod` is protected: no direct pushes, force-pushe
 
 ## Demo video
 
-`demo/testflare-demo.mp4` (about 1 minute) is recorded from the real app running locally: sign-up and email verification, creating apps, uploading an APK, access tokens, inviting testers and the public install page with its QR code. Re-record it with `node demo/record.mjs` (see the header of that file).
+`demo/testflare-demo.mp4` (about 50 seconds, 1280x720, no audio) is recorded from the real app running locally with made-up data. It opens on the main job, uploading an APK, then shows the Dev/QA/Release channels, the store-style install page with its QR code, an expiring install link for a testers-only app, access tokens for CI and the CLI, inviting testers and teammates, and the activity log. Re-record it with `node demo/record.mjs` (see the header of that file).

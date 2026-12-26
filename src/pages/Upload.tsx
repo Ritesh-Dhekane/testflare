@@ -167,9 +167,9 @@ export default function Upload({ me }: { me: Me }) {
             </p>
           )}
           <textarea name="notes" placeholder="What's new" maxLength={2000} rows={3} />
-          <div>
+          <div className="tags">
             {TAGS.map((t) => (
-              <label key={t} style={{ marginRight: 12 }}>
+              <label key={t}>
                 <input
                   type="checkbox"
                   checked={tags.includes(t)}
