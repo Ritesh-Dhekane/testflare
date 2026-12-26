@@ -441,3 +441,21 @@ select {
   background: var(--bg);
   color: var(--text);
 }
+
+/* Activity log */
+.table-wrap {
+  overflow-x: auto;
+  margin: 1rem 0;
+}
+table.activity {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+table.activity th,
+table.activity td {
+  text-align: left;
+  padding: 0.4rem 0.6rem 0.4rem 0;
+  border-bottom: 1px solid var(--border, rgba(128, 128, 128, 0.25));
+  vertical-align: top;
+}

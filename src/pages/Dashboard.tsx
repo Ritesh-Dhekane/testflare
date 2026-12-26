@@ -4,6 +4,7 @@ import { api, ApiError, type Me, type Subscription } from '../api'
 import ThemeToggle from '../components/ThemeToggle'
 import { useToast } from '../components/Toast'
 import Apps from './Apps'
+import Settings from './Settings'
 import Team from './Team'
 import Testers from './Testers'
 import Tokens from './Tokens'
@@ -134,6 +135,7 @@ export default function Dashboard({ me, onChange }: { me: Me; onChange: () => vo
                     </button>
                   </p>
                 </section>
+                <Settings me={me} />
               </>
             }
           />
