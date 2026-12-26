@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import type { AppEnv } from '../env'
 import { auditStatement } from '../lib/audit'
-import { hashPassword, verifyPassword } from '../lib/crypto'
+import { DUMMY_HASH, hashPassword, verifyPassword } from '../lib/crypto'
 import { verifyGoogleCredential } from '../lib/google'
 import { ApiError } from '../lib/errors'
 import { clientIp, readJson } from '../lib/http'
@@ -134,10 +134,11 @@ auth.post('/login', async (c) => {
   const user = await c.env.DB.prepare('SELECT id, password_hash FROM users WHERE email = ?')
     .bind(email)
     .first<{ id: string; password_hash: string | null }>()
+  // Always hash once, even with no such account, so response time doesn't reveal which emails exist.
   const ok =
-    user?.password_hash &&
     typeof body.password === 'string' &&
-    (await verifyPassword(body.password, user.password_hash))
+    (await verifyPassword(body.password, user?.password_hash || DUMMY_HASH)) &&
+    !!user?.password_hash
   if (!user || !ok) {
     await auditStatement(c.env.DB, { action: 'user.login_failed', userId: user?.id, ip }).run()
     throw new ApiError(401, 'invalid_credentials', 'Email or password is incorrect.')

@@ -53,3 +53,6 @@ export async function verifyPassword(password: string, stored: string): Promise<
   if (scheme !== 'pbkdf2' || !iterations || !salt || !hash) return false
   return timingSafeEqual(await pbkdf2(password, fromBase64Url(salt), Number(iterations)), hash)
 }
+
+/** A well-formed hash that no password matches: lets login do the same work for an unknown email. */
+export const DUMMY_HASH = `pbkdf2$${ITERATIONS}$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA`
