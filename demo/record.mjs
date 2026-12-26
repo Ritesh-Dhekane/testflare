@@ -1,4 +1,6 @@
 // Records demo/testflare-demo.mp4 from the real app running locally (no deploys, nothing faked).
+// Story: upload an APK, install page with QR and channels, expiring link, tokens, team, activity log.
+// Account, access period and two apps are set up off camera, so the video starts on the job itself.
 //
 // Re-run, from the repo root:
 //   npm run db:migrate:local
@@ -10,7 +12,7 @@
 
 import { spawn, execSync } from 'node:child_process'
 import { mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { chromium } from 'file:///D:/Workspace/Projects/mca-projects/2am-notes-pro/node_modules/playwright/index.mjs'
+import { chromium } from 'file:///D:/Workspace/Projects/rtsh-brain/tools/agent-fleet/logs/browser/node_modules/playwright-core/index.mjs'
 
 const FFMPEG = 'D:/Workspace/Projects/mca-projects/2am-notes-pro-video/node_modules/@remotion/compositor-win32-x64-msvc/ffmpeg.exe'
 const PORT = 8701
@@ -44,12 +46,14 @@ function apk(pkg, code, name) {
   const eocd = [...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(1), ...u16(1), ...u32(cd.length), ...u32(entry.length), ...u16(0)]
   return Buffer.from([...entry, ...cd, ...eocd])
 }
-const APK = `${tmp}northwind-field-1.4.2.apk`
-writeFileSync(APK, apk('com.northwind.field', 42, '1.4.2'))
+const APK_RELEASE = `${tmp}northwind-field-1.4.2.apk`
+const APK_QA = `${tmp}northwind-field-1.5.0.apk`
+writeFileSync(APK_RELEASE, apk('com.northwind.field', 42, '1.4.2'))
+writeFileSync(APK_QA, apk('com.northwind.field', 50, '1.5.0-rc1'))
 
 // ---- dev server; its console prints the verification code ----
 let log = ''
-const server = spawn('npm run dev -- --port 8701 --strictPort', { shell: true, cwd: root })
+const server = spawn(`npm run dev -- --port ${PORT} --strictPort`, { shell: true, cwd: root })
 server.stdout.on('data', (d) => (log += d))
 server.stderr.on('data', (d) => (log += d))
 const stop = () => { try { execSync(`taskkill /PID ${server.pid} /T /F`, { stdio: 'ignore' }) } catch {} }
@@ -59,11 +63,44 @@ const until = async (fn, ms = 60000) => { const t = Date.now(); for (;;) { const
 try {
   await until(() => log.includes(`localhost:${PORT}`))
   await sleep(1500)
-
+  const browser = await chromium.launch({ channel: 'chrome' })
   const email = `maya.rao${Date.now() % 10000}@northwind.test`
   const password = 'Northwind-demo-26'
-  const browser = await chromium.launch({ channel: 'chrome' })
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, recordVideo: { dir: tmp, size: { width: 1280, height: 720 } } })
+  const type = async (page, sel, v) => { await page.click(sel); await page.keyboard.type(v, { delay: 40 }) }
+
+  // ---- off camera: account, access period, two apps; also warms the dev server up ----
+  const setup = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+  const sp = await setup.newPage()
+  await sp.goto(`${BASE}/signup`)
+  await sp.fill('input[name=name]', 'Maya Rao')
+  await sp.fill('input[name=companyName]', 'Northwind Labs')
+  await sp.fill('input[name=email]', email)
+  await sp.fill('input[name=password]', password)
+  await sp.waitForFunction(() => !document.querySelector('button[type=submit]').disabled, null, { timeout: 30000 })
+  await sp.click('button[type=submit]')
+  await sp.waitForURL('**/verify')
+  const code = (await until(() => log.match(/(\d{6}) is your TestFlare verification code/)))[1]
+  await sp.fill('input[name=code]', code)
+  await sp.click('button[type=submit]')
+  await sleep(2000)
+  await sp.goto(`${BASE}/settings`)
+  await sp.getByRole('button', { name: 'Start 7-day access' }).click()
+  await sleep(1500)
+  await sp.goto(BASE)
+  for (const [name, pkg, vis] of [['Northwind Field', 'com.northwind.field', 'public'], ['Northwind Admin', 'com.northwind.admin', 'testers']]) {
+    await sp.fill('input[name=name]', name)
+    await sp.fill('input[name=packageName]', pkg)
+    await sp.selectOption('select[name=visibility]', vis)
+    await sp.click('button:has-text("Create app")')
+    await sleep(1500)
+  }
+  const slug = await (await sp.request.get(`${BASE}/api/apps`)).json().then((r) => r.apps.find((a) => a.name === 'Northwind Field').slug)
+  for (const path of ['/builds', '/tokens', '/testers', '/settings', `/a/${slug}`]) { await sp.goto(BASE + path); await sleep(600) }
+  const state = await setup.storageState()
+  await setup.close()
+
+  // ---- on camera ----
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: state, recordVideo: { dir: tmp, size: { width: 1280, height: 720 } } })
   await ctx.addInitScript(() => {
     addEventListener('DOMContentLoaded', () => {
       const s = document.createElement('style')
@@ -77,102 +114,86 @@ try {
     })
   })
   const page = await ctx.newPage()
+  page.on('dialog', (d) => d.accept())
   const cap = async (t) => page.evaluate((t) => {
     sessionStorage.setItem('rec-cap', t)
     const d = document.getElementById('rec-cap')
     if (d) { d.textContent = t; d.hidden = false }
   }, t)
-  const type = async (sel, v) => { await page.click(sel); await page.keyboard.type(v, { delay: 45 }) }
+  const tp = (sel, v) => type(page, sel, v)
+  const upload = async (file, notes, tags, channel) => {
+    await page.setInputFiles('input[type=file]', file)
+    await page.waitForSelector('textarea[name=notes]')
+    await sleep(900)
+    await tp('textarea[name=notes]', notes)
+    for (const t of tags) await page.getByLabel(t).check()
+    await page.selectOption('select[name=channel]', channel)
+    await sleep(700)
+    await page.locator('button:has-text("Upload")').scrollIntoViewIfNeeded()
+    await sleep(500)
+    await page.click('button:has-text("Upload")')
+  }
 
-  await page.goto(`${BASE}/signup`)
-  await cap('TestFlare: share Android test builds with your team')
-  await sleep(2500)
-  await cap('1. Create a company account')
-  await type('input[name=name]', 'Maya Rao')
-  await type('input[name=companyName]', 'Northwind Labs')
-  await type('input[name=email]', email)
-  await type('input[name=password]', password)
-  await page.waitForFunction(() => !document.querySelector('button[type=submit]').disabled, null, { timeout: 30000 })
-  await sleep(600)
-  await page.click('button[type=submit]')
-
-  await page.waitForURL('**/verify')
-  await cap('2. Verify the email with a 6-digit code')
-  const code = (await until(() => log.match(/(\d{6}) is your TestFlare verification code/)))[1]
-  await sleep(1200)
-  await type('input[name=code]', code)
-  await sleep(500)
-  await page.click('button[type=submit]')
-
-  await sleep(2500)
-  if (page.url().includes('/verify')) await page.goto(BASE) // the app stays on /verify after a correct code until reloaded
-  await page.click('nav >> text=Settings')
-  await page.getByRole('button', { name: 'Start 7-day access' }).waitFor()
-  await cap('3. Start the 7-day access period')
-  await sleep(1800)
-  await page.click('text=Start 7-day access')
-  await sleep(1800)
-  await page.click('nav >> text=Apps')
-  await sleep(800)
-
-  await cap('4. Create an app, public or testers only')
-  await type('input[name=name]', 'Northwind Field')
-  await type('input[name=packageName]', 'com.northwind.field')
-  await type('input[name=description]', 'Field-service app for on-site engineers')
-  await sleep(500)
-  await page.click('button:has-text("Create app")')
-  await sleep(1500)
-  await type('input[name=name]', 'Northwind Admin')
-  await type('input[name=packageName]', 'com.northwind.admin')
-  await page.selectOption('select[name=visibility]', 'testers')
-  await sleep(500)
-  await page.click('button:has-text("Create app")')
-  await sleep(2000)
-
-  await page.click('nav >> text=Builds')
-  await cap('5. Upload an APK: package and version are read from it')
-  await sleep(1200)
+  await page.goto(`${BASE}/builds`)
+  await page.waitForSelector('select[aria-label=App]')
   await page.selectOption('select[aria-label=App]', { label: 'Northwind Field (com.northwind.field)' })
-  await page.setInputFiles('input[type=file]', APK)
-  await page.waitForSelector('textarea[name=notes]')
-  await sleep(1500)
-  await type('textarea[name=notes]', 'Offline job sheets and faster photo upload.')
-  await page.getByLabel('New feature').check()
-  await page.getByLabel('Performance').check()
-  await sleep(800)
-  await page.click('button:has-text("Upload")')
-  await page.waitForSelector('text=1.4.2', { timeout: 30000 }).catch(() => {})
+  await cap('Upload an APK: TestFlare reads the app and version from it')
+  await sleep(2200)
+  await upload(APK_RELEASE, 'Offline job sheets and faster photo upload.', ['New feature', 'Performance'], 'release')
+  await page.waitForSelector('li:has-text("1.4.2")', { timeout: 30000 })
+  await cap('Put each build on Dev, QA or Release')
+  await sleep(2200)
+  await upload(APK_QA, 'Release candidate: new sync engine.', ['Bug fixes'], 'qa')
+  await page.waitForSelector('li:has-text("1.5.0-rc1")', { timeout: 30000 })
   await sleep(2500)
+
+  await page.goto(`${BASE}/a/${slug}`)
+  await cap('Testers get a store-style page with a QR code for their phone')
+  await page.waitForSelector('.qr-box')
+  await sleep(4500)
+  await cap('Channel tabs keep Release and QA builds apart')
+  await page.getByRole('tab', { name: /QA/ }).click()
+  await sleep(4000)
+
+  await page.goto(`${BASE}/`)
+  const admin = page.locator('li', { hasText: 'Northwind Admin' }).first()
+  await admin.getByRole('button', { name: 'Share link' }).waitFor()
+  await cap('Testers-only app? Share an install link that expires')
+  await sleep(2200)
+  await admin.locator('select[aria-label="Link lasts"]').selectOption('24')
+  await sleep(600)
+  await admin.getByRole('button', { name: 'Share link' }).click()
+  await admin.locator('input[aria-label="Install link"]').waitFor()
+  await sleep(3200)
 
   await page.click('nav >> text=Tokens')
-  await cap('6. Access tokens for CI uploads')
+  await cap('Access tokens let CI and the CLI upload builds')
   await sleep(1200)
-  await type('input[name=name]', 'GitHub Actions')
+  await tp('input[name=name]', 'GitHub Actions')
   await sleep(400)
   await page.click('button:has-text("Create token")')
   await sleep(3000)
 
   await page.click('nav >> text=Testers')
-  await cap('7. Invite testers to a testers-only app')
+  await cap('Invite testers and teammates')
   await sleep(1200)
-  await type('input[name=email]', 'dev.tester@northwind.test')
+  await tp('input[name=email]', 'dev.tester@northwind.test')
   await sleep(400)
   await page.click('button:has-text("Invite")')
   await sleep(3000)
 
-  const slug = await (await page.request.get(`${BASE}/api/apps`)).json().then((r) => r.apps.find((a) => a.name === 'Northwind Field').slug)
-  await page.goto(`${BASE}/a/${slug}`)
-  await cap('8. The public install page: store-style, with a QR for phones')
-  await page.waitForSelector('.qr-box')
-  await sleep(5000)
-  await page.mouse.wheel(0, 400)
+  await page.click('nav >> text=Settings')
+  await cap('Every change is recorded in the activity log')
+  await page.waitForSelector('table.activity')
+  await sleep(1500)
+  await page.mouse.wheel(0, 380)
   await sleep(3500)
 
   await ctx.close()
   await browser.close()
   const webm = readdirSync(tmp).find((f) => f.endsWith('.webm'))
   renameSync(`${tmp}${webm}`, `${tmp}raw.webm`)
-  execSync(`"${FFMPEG}" -y -i "${tmp}raw.webm" -c:v libx264 -pix_fmt yuv420p -crf 23 -r 25 -movflags +faststart "${here}testflare-demo.mp4"`, { stdio: 'ignore' })
+  execSync(`"${FFMPEG}" -y -i "${tmp}raw.webm" -an -c:v libx264 -pix_fmt yuv420p -crf 28 -r 25 -movflags +faststart "${here}testflare-demo.mp4"`, { stdio: 'ignore' })
   rmSync(tmp, { recursive: true, force: true })
   console.log('done', email)
 } finally {
