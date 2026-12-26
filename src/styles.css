@@ -100,6 +100,20 @@ input {
   background: var(--bg);
   color: var(--text);
 }
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.tags label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+}
+.tags input {
+  padding: 0;
+}
 input:focus {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
