@@ -27,7 +27,13 @@ export default function Team({ me }: { me: Me }) {
     try {
       await api(`/company/${path}`, body)
       form?.reset()
-      toast(path === 'invites' ? 'Invitation sent' : 'Invitation withdrawn')
+      toast(
+        path === 'invites'
+          ? 'Invitation sent'
+          : path === 'members/remove'
+            ? 'Member removed'
+            : 'Invitation withdrawn',
+      )
       load()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong.')
@@ -62,6 +68,19 @@ export default function Team({ me }: { me: Me }) {
           {team.members.map((m) => (
             <li key={m.email}>
               {m.name || m.email} <span className="badge">{m.role}</span>
+              {m.role !== 'owner' &&
+                m.email !== me.user.email &&
+                (m.role !== 'admin' || me.company?.role === 'owner') && (
+                  <button
+                    className="link"
+                    onClick={() => {
+                      if (window.confirm(`Remove ${m.name || m.email} from the team?`))
+                        void act('members/remove', { email: m.email })
+                    }}
+                  >
+                    Remove
+                  </button>
+                )}
             </li>
           ))}
           {team.invites.map((i) => (

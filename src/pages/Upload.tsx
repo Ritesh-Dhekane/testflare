@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type DragEvent, type FormEvent } from
 import { api, ApiError, type Me } from '../api'
 import { blobReader, MAX_APK_BYTES, readApkInfo, type ApkInfo } from '../../shared/apk'
 import { CHANNELS, type Channel } from '../../shared/channels'
+import { useToast } from '../components/Toast'
 import type { AppRow } from './Apps'
 
 const TAGS = ['Bug fixes', 'Security update', 'New feature', 'Performance']
@@ -47,6 +48,7 @@ export default function Upload({ me }: { me: Me }) {
   const [error, setError] = useState<string | null>(null)
   const [builds, setBuilds] = useState<Build[]>([])
   const app = apps.find((a) => a.id === appId)
+  const toast = useToast()
 
   useEffect(() => {
     api<{ apps: AppRow[] }>('/apps')
@@ -65,6 +67,17 @@ export default function Upload({ me }: { me: Me }) {
       .catch(() => setBuilds([]))
   }, [appId])
   useEffect(loadBuilds, [loadBuilds])
+
+  async function remove(b: Build) {
+    if (!window.confirm(`Delete version ${b.versionName} (${b.versionCode})? This cannot be undone.`)) return
+    try {
+      await api(`/v1/apps/${appId}/builds/${b.id}/delete`, {})
+      toast('Build deleted')
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not delete the build.')
+    }
+    loadBuilds()
+  }
 
   async function choose(f: File | undefined) {
     setError(null)
@@ -195,7 +208,10 @@ export default function Upload({ me }: { me: Me }) {
                 <span key={t} className="badge">
                   {t}
                 </span>
-              ))}
+              ))}{' '}
+              <button className="link" onClick={() => void remove(b)}>
+                Delete
+              </button>
               {b.notes && <div className="muted">{b.notes}</div>}
             </li>
           ))}

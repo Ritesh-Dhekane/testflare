@@ -43,6 +43,7 @@ const WORDS: Record<string, string> = {
   'company.rename': 'Renamed the company',
   'team.invite': 'Invited a teammate',
   'team.join': 'Joined the team',
+  'team.remove': 'Removed a teammate',
   'token.create': 'Created a token',
   'token.revoke': 'Revoked a token',
   'app.create': 'Created an app',
@@ -53,6 +54,7 @@ const WORDS: Record<string, string> = {
   'tester.remove': 'Removed a tester',
   'link.create': 'Created an install link',
   'build.upload': 'Uploaded a build',
+  'build.delete': 'Deleted a build',
 }
 
 // A short hint from the stored detail: the most readable field we know of.

@@ -54,6 +54,10 @@ company.post('/subscription/start', async (c) => {
 
 // Teammates: owners and admins invite by email; the invited person joins by signing in with that address.
 async function admin(c: Context<AppEnv>) {
+  return (await adminMembership(c)).company_id
+}
+
+async function adminMembership(c: Context<AppEnv>) {
   const m = await c.env.DB.prepare(
     'SELECT company_id, role FROM memberships WHERE user_id = ? ORDER BY created_at LIMIT 1',
   )
@@ -62,7 +66,7 @@ async function admin(c: Context<AppEnv>) {
   if (!m) throw new ApiError(404, 'no_company', 'You are not part of a company.')
   if (m.role === 'member')
     throw new ApiError(403, 'forbidden', 'Only the company owner or an admin can do this.')
-  return m.company_id
+  return m
 }
 
 company.get('/team', async (c) => {
@@ -130,6 +134,38 @@ company.post('/invites/revoke', async (c) => {
   await c.env.DB.prepare('DELETE FROM company_invites WHERE company_id = ? AND email = ?')
     .bind(companyId, v.email(body.email))
     .run()
+  return c.json({ ok: true })
+})
+
+company.post('/members/remove', async (c) => {
+  const body = await readJson(c)
+  const { company_id: companyId, role } = await adminMembership(c)
+  const email = v.email(body.email)
+  const db = c.env.DB
+  const target = await db
+    .prepare(
+      'SELECT u.id, m.role FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND u.email = ?',
+    )
+    .bind(companyId, email)
+    .first<{ id: string; role: string }>()
+  if (!target) throw new ApiError(404, 'not_found', 'This person is not in your company.')
+  if (target.id === c.get('user').id) {
+    throw new ApiError(400, 'cannot_remove_self', 'You cannot remove yourself.')
+  }
+  if (target.role === 'owner') throw new ApiError(403, 'forbidden', 'The owner cannot be removed.')
+  if (target.role === 'admin' && role !== 'owner') {
+    throw new ApiError(403, 'forbidden', 'Only the owner can remove an admin.')
+  }
+  await db.batch([
+    db.prepare('DELETE FROM memberships WHERE company_id = ? AND user_id = ?').bind(companyId, target.id),
+    auditStatement(db, {
+      action: 'team.remove',
+      companyId,
+      userId: c.get('user').id,
+      detail: { email },
+      ip: clientIp(c),
+    }),
+  ])
   return c.json({ ok: true })
 })
 
