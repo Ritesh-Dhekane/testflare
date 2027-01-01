@@ -58,6 +58,13 @@ printed in the `npm run dev` console. For production:
 2. Create an API key (SMTP & API > API keys).
 3. Set `MAIL_FROM` in `wrangler.jsonc` vars to the verified sender, and run `npx wrangler secret put BREVO_API_KEY`.
 
+## Storage
+
+Each company can keep 1 GB of builds, and all companies together 8 GB (inside R2's free 10 GB; both in
+`worker/lib/limits.ts`). The Builds screen shows the usage. An upload that would go over is refused at step 1,
+before any file is sent; uploads in progress count too, and are freed when they fail or expire. Icons are not
+counted.
+
 ## Google sign-in
 
 Optional; the button is hidden until a client ID is set.

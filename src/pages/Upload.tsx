@@ -47,6 +47,7 @@ export default function Upload({ me }: { me: Me }) {
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [builds, setBuilds] = useState<Build[]>([])
+  const [storage, setStorage] = useState<{ used: number; limit: number } | null>(null)
   const app = apps.find((a) => a.id === appId)
   const toast = useToast()
 
@@ -59,6 +60,13 @@ export default function Upload({ me }: { me: Me }) {
       })
       .catch(() => {})
   }, [])
+
+  const loadStorage = useCallback(() => {
+    api<{ used: number; limit: number }>('/company/storage')
+      .then(setStorage)
+      .catch(() => {})
+  }, [])
+  useEffect(loadStorage, [loadStorage])
 
   const loadBuilds = useCallback(() => {
     if (!appId) return
@@ -77,6 +85,7 @@ export default function Upload({ me }: { me: Me }) {
       setError(err instanceof ApiError ? err.message : 'Could not delete the build.')
     }
     loadBuilds()
+    loadStorage()
   }
 
   async function choose(f: File | undefined) {
@@ -118,6 +127,7 @@ export default function Upload({ me }: { me: Me }) {
       setTags([])
       form.reset()
       loadBuilds()
+      loadStorage()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Upload failed.')
     } finally {
@@ -126,17 +136,25 @@ export default function Upload({ me }: { me: Me }) {
   }
 
   if (apps.length === 0) return null
+  const usage = storage && (
+    <p className={storage.used >= storage.limit * 0.8 ? 'error' : 'muted'}>
+      Storage: {mb(storage.used)} of {mb(storage.limit)} used
+      {storage.used >= storage.limit * 0.8 && '. Almost full: delete old builds to keep uploading.'}
+    </p>
+  )
   if (me.subscription.status !== 'active') {
     return (
       <section className="card">
         <h2>Upload a build</h2>
         <p className="muted">Uploads are paused while your access period is not running.</p>
+        {usage}
       </section>
     )
   }
   return (
     <section className="card">
       <h2>Upload a build</h2>
+      {usage}
       <select value={appId} onChange={(e) => setAppId(e.target.value)} aria-label="App">
         {apps.map((a) => (
           <option key={a.id} value={a.id}>

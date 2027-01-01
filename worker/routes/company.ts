@@ -5,6 +5,8 @@ import { auditStatement } from '../lib/audit'
 import { ApiError } from '../lib/errors'
 import { clientIp, readJson } from '../lib/http'
 import { sendInvite } from '../lib/invites'
+import { STORAGE_PER_COMPANY } from '../lib/limits'
+import { storageUsed } from '../lib/quota'
 import { rateLimit } from '../lib/rateLimit'
 import * as v from '../lib/validate'
 import { requireUser, requireVerified } from '../lib/session'
@@ -239,6 +241,12 @@ async function companyInfo(c: Context<AppEnv>) {
   if (!m) throw new ApiError(404, 'no_company', 'You are not part of a company.')
   return m
 }
+
+// Any member of the company may see how full it is.
+company.get('/storage', async (c) => {
+  const { id } = await companyInfo(c)
+  return c.json({ used: await storageUsed(c.env, id), limit: STORAGE_PER_COMPANY })
+})
 
 company.get('/settings', async (c) => {
   const info = await companyInfo(c)
