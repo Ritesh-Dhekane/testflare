@@ -5,6 +5,7 @@ import { ApkError, MAX_APK_BYTES, readApkInfo } from '../../shared/apk'
 import { CHANNELS, type Channel } from '../../shared/channels'
 import { requireActor } from '../lib/actor'
 import { auditStatement } from '../lib/audit'
+import { prepareBuildEmails } from '../lib/buildEmails'
 import { ApiError } from '../lib/errors'
 import { clientIp, readJson } from '../lib/http'
 import { UPLOAD_TTL } from '../lib/limits'
@@ -71,6 +72,15 @@ const published = (c: Context<AppEnv>) =>
   c.env.DB.prepare('SELECT 1 FROM builds WHERE id = ?').bind(c.req.param('id')).first()
 const alreadyFinalized = () => new ApiError(409, 'already_finalized', 'This upload is already finished.')
 
+/** Runs after the response on Workers; where there is no execution context (tests), waits for it. */
+function inBackground(c: Context<AppEnv>, work: Promise<unknown>) {
+  try {
+    c.executionCtx.waitUntil(work)
+  } catch {
+    return work
+  }
+}
+
 const invalidChannel = () => new ApiError(400, 'invalid_channel', 'Channel is dev, qa or release.')
 const isChannel = (value: unknown): value is Channel => CHANNELS.includes(value as Channel)
 
@@ -79,9 +89,11 @@ builds.get('/apps/:app/builds', async (c) => {
   const channel = c.req.query('channel')
   if (channel !== undefined && !isChannel(channel)) throw invalidChannel()
   const { results } = await c.env.DB.prepare(
-    `SELECT id, version_name AS versionName, version_code AS versionCode, min_sdk AS minSdk,
-            target_sdk AS targetSdk, size, notes, tags, channel, source, created_at AS createdAt
-     FROM builds WHERE app_id = ?1 AND status = 'ready' AND (?2 IS NULL OR channel = ?2) ORDER BY created_at DESC`,
+    `SELECT b.id, b.version_name AS versionName, b.version_code AS versionCode, b.min_sdk AS minSdk,
+            b.target_sdk AS targetSdk, b.size, b.notes, b.tags, b.channel, b.source, b.created_at AS createdAt,
+            COALESCE(e.wanted - e.reserved, 0) AS notEmailed
+     FROM builds b LEFT JOIN build_emails e ON e.build_id = b.id
+     WHERE b.app_id = ?1 AND b.status = 'ready' AND (?2 IS NULL OR b.channel = ?2) ORDER BY b.created_at DESC`,
   )
     .bind(app.id, channel ?? null)
     .all<{ tags: string | null }>()
@@ -287,6 +299,22 @@ builds.post('/uploads/:id/finalize', async (c) => {
   if (old.length) {
     await c.env.BUILDS.delete(old.map((o) => o.r2_key))
     await db.batch(old.map((o) => db.prepare('DELETE FROM builds WHERE id = ?').bind(o.id)))
+  }
+
+  // Mail trouble must never fail an upload. The allowance is taken now, the sending happens after the reply.
+  try {
+    const send = await prepareBuildEmails(c.env, {
+      id,
+      appId: p.appId,
+      companyId: actor.companyId,
+      versionName: info.versionName,
+      versionCode: info.versionCode,
+      notes,
+      origin: new URL(c.req.url).origin,
+    })
+    if (send) await inBackground(c, send().catch(console.error))
+  } catch (err) {
+    console.error(err)
   }
 
   return c.json({ id, ...info, size: head.size, notes, tags, channel, source }, 201)

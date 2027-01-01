@@ -28,6 +28,7 @@ export function sniffImage(b: Uint8Array): 'image/png' | 'image/jpeg' | 'image/w
 }
 
 const COLUMNS = `id, name, slug, package_name AS packageName, description, visibility, keep_builds AS keepBuilds,
+  email_builds AS emailBuilds,
   icon_key IS NOT NULL AS hasIcon, archived_at AS archivedAt, created_at AS createdAt`
 
 async function member(c: Context<AppEnv>) {
@@ -137,10 +138,15 @@ apps.post('/:id', async (c) => {
   const name = v.text(body.name, 'name', { max: 60 })
   const description = body.description ? v.text(body.description, 'description', { max: 300 }) : null
   const vis = visibility(body.visibility)
+  // Left out = unchanged.
+  if (body.emailBuilds !== undefined && typeof body.emailBuilds !== 'boolean') {
+    throw new ApiError(400, 'invalid_email_builds', 'Email testers is on or off.')
+  }
+  const emailBuilds = body.emailBuilds === undefined ? null : Number(body.emailBuilds)
   await c.env.DB.batch([
     c.env.DB.prepare(
-      'UPDATE apps SET name = ?, description = ?, visibility = ?, keep_builds = ? WHERE id = ?',
-    ).bind(name, description, vis, keepBuilds(body.keepBuilds), app.id),
+      'UPDATE apps SET name = ?, description = ?, visibility = ?, keep_builds = ?, email_builds = COALESCE(?, email_builds) WHERE id = ?',
+    ).bind(name, description, vis, keepBuilds(body.keepBuilds), emailBuilds, app.id),
     auditStatement(c.env.DB, {
       action: 'app.update',
       companyId,

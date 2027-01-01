@@ -18,6 +18,7 @@ interface Build {
   tags: string[]
   channel: string
   createdAt: number
+  notEmailed: number
 }
 
 /** PUTs the file with progress (fetch can't report upload progress). */
@@ -231,6 +232,12 @@ export default function Upload({ me }: { me: Me }) {
                 Delete
               </button>
               {b.notes && <div className="muted">{b.notes}</div>}
+              {b.notEmailed > 0 && (
+                <div className="muted">
+                  Email limit reached: {b.notEmailed} {b.notEmailed === 1 ? 'tester was' : 'testers were'} not
+                  emailed about this build.
+                </div>
+              )}
             </li>
           ))}
         </ul>
