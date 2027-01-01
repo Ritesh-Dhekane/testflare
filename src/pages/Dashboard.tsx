@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Navigate, NavLink, Route, Routes } from 'react-router'
+import { Link, Navigate, NavLink, Route, Routes } from 'react-router'
 import { api, ApiError, type Me, type Subscription } from '../api'
 import ThemeToggle from '../components/ThemeToggle'
 import { useToast } from '../components/Toast'
@@ -95,7 +95,9 @@ export default function Dashboard({ me, onChange }: { me: Me; onChange: () => vo
     <div className="app">
       <header className="topbar">
         <span className="brand">TestFlare</span>
-        <span className="who">{me.company?.name}</span>
+        <span className="who">
+          {me.company?.name} · <Link to="/docs">Docs</Link>
+        </span>
       </header>
       <nav className="nav" aria-label="Main">
         {NAV.map((n) => (
