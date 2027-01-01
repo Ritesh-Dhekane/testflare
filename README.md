@@ -140,6 +140,11 @@ The `cli/` folder has a command line tool that wraps these three steps (Node 20 
 `action.yml` is a GitHub Action that runs the same command, and [docs/ci.md](docs/ci.md) has workflow examples
 for GitHub Actions, GitLab CI, a generic shell and curl.
 
+## Going live
+
+[docs/go-live.md](docs/go-live.md) lists every step to deploy your own copy on Cloudflare. The app also has a docs
+page at `/docs`.
+
 ## Releases
 
 Work happens on `dev`. A release is a pull request from `dev` into `prod`; the **Checks** workflow must
