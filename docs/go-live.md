@@ -12,7 +12,8 @@ been run against a real account yet, so read the output of each step.
   (PBKDF2, 100,000 rounds) will probably need more. If sign-up or sign-in fails with "exceeded CPU", you need
   Workers Paid (about $5 a month). I could not measure this locally.
 - Other free limits that matter: KV allows about 1,000 writes a day (sign-ins, uploads and downloads each write
-  to it), Brevo about 300 emails a day, R2 about 10 GB of files. Check the current pricing pages.
+  to it), Brevo about 300 emails a day, R2 about 10 GB of files. Check the current pricing pages. The email and
+  storage caps that keep inside these are in `worker/lib/limits.ts`.
 
 ## Steps
 

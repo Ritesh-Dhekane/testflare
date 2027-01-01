@@ -1,7 +1,7 @@
 import type { Env } from '../env'
 import { sendEmail } from './email'
 
-const escape = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
+export const escape = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
 
 /** The invitation email: one link, to sign in with the invited address. */
 export async function sendInvite(env: Env, to: string, what: string, link: string) {

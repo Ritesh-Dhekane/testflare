@@ -5,15 +5,17 @@ import { ApkError, MAX_APK_BYTES, readApkInfo } from '../../shared/apk'
 import { CHANNELS, type Channel } from '../../shared/channels'
 import { requireActor } from '../lib/actor'
 import { auditStatement } from '../lib/audit'
+import { prepareBuildEmails } from '../lib/buildEmails'
 import { ApiError } from '../lib/errors'
 import { clientIp, readJson } from '../lib/http'
+import { UPLOAD_TTL } from '../lib/limits'
+import { releaseStatement, reserveStorage } from '../lib/quota'
 import { rateLimit } from '../lib/rateLimit'
 import { buildKey, r2Reader } from '../lib/storage'
 import { tokenAllowsApp } from '../lib/tokens'
 import * as v from '../lib/validate'
 
 export const TAGS = ['Bug fixes', 'Security update', 'New feature', 'Performance']
-const UPLOAD_TTL = 60 * 60 // seconds an upload URL stays valid
 
 // Upload routes for the dashboard and for CI. The flow: start -> PUT the file -> finalize.
 export const builds = new Hono<AppEnv>()
@@ -47,17 +49,37 @@ async function pending(c: Context<AppEnv>) {
   const actor = c.get('actor')
   // Same company and the token's app scope again, so an upload id alone is never enough.
   if (!p || p.companyId !== actor.companyId || !tokenAllowsApp(actor.appScope, p.appId)) {
-    throw new ApiError(404, 'upload_not_found', 'Upload not found or expired. Start a new upload.')
+    throw uploadNotFound()
   }
   // KV can still return a finished upload for a while. D1 is current: a published file is never written
   // again or removed by a repeated PUT or finalize.
   if (await published(c)) throw alreadyFinalized()
+  // No held space (rejected, failed or expired) means no more writing, even if KV still has the upload.
+  if (
+    !(await c.env.DB.prepare('SELECT 1 FROM upload_reservations WHERE id = ?')
+      .bind(c.req.param('id'))
+      .first())
+  ) {
+    throw uploadNotFound()
+  }
   return p
 }
+
+const uploadNotFound = () =>
+  new ApiError(404, 'upload_not_found', 'Upload not found or expired. Start a new upload.')
 
 const published = (c: Context<AppEnv>) =>
   c.env.DB.prepare('SELECT 1 FROM builds WHERE id = ?').bind(c.req.param('id')).first()
 const alreadyFinalized = () => new ApiError(409, 'already_finalized', 'This upload is already finished.')
+
+/** Runs after the response on Workers; where there is no execution context (tests), waits for it. */
+function inBackground(c: Context<AppEnv>, work: Promise<unknown>) {
+  try {
+    c.executionCtx.waitUntil(work)
+  } catch {
+    return work
+  }
+}
 
 const invalidChannel = () => new ApiError(400, 'invalid_channel', 'Channel is dev, qa or release.')
 const isChannel = (value: unknown): value is Channel => CHANNELS.includes(value as Channel)
@@ -67,9 +89,11 @@ builds.get('/apps/:app/builds', async (c) => {
   const channel = c.req.query('channel')
   if (channel !== undefined && !isChannel(channel)) throw invalidChannel()
   const { results } = await c.env.DB.prepare(
-    `SELECT id, version_name AS versionName, version_code AS versionCode, min_sdk AS minSdk,
-            target_sdk AS targetSdk, size, notes, tags, channel, source, created_at AS createdAt
-     FROM builds WHERE app_id = ?1 AND status = 'ready' AND (?2 IS NULL OR channel = ?2) ORDER BY created_at DESC`,
+    `SELECT b.id, b.version_name AS versionName, b.version_code AS versionCode, b.min_sdk AS minSdk,
+            b.target_sdk AS targetSdk, b.size, b.notes, b.tags, b.channel, b.source, b.created_at AS createdAt,
+            COALESCE(e.wanted - e.reserved, 0) AS notEmailed
+     FROM builds b LEFT JOIN build_emails e ON e.build_id = b.id
+     WHERE b.app_id = ?1 AND b.status = 'ready' AND (?2 IS NULL OR b.channel = ?2) ORDER BY b.created_at DESC`,
   )
     .bind(app.id, channel ?? null)
     .all<{ tags: string | null }>()
@@ -122,6 +146,7 @@ builds.post('/apps/:app/builds', async (c) => {
     size: size as number,
     key: buildKey(actor.companyId, app.id, id),
   }
+  await reserveStorage(c.env, id, actor.companyId, p.size, p.key) // refuses before any file is sent
   await c.env.KV.put(`upload:${id}`, JSON.stringify(p), { expirationTtl: UPLOAD_TTL })
   return c.json(
     {
@@ -147,9 +172,14 @@ builds.put('/uploads/:id', async (c) => {
     await c.req.raw.body?.pipeTo(new WritableStream()).catch(() => {})
     throw new ApiError(400, 'size_mismatch', `Send exactly ${p.size} bytes with a Content-Length header.`)
   }
-  await c.env.BUILDS.put(p.key, c.req.raw.body, {
-    httpMetadata: { contentType: 'application/vnd.android.package-archive' },
-  })
+  try {
+    await c.env.BUILDS.put(p.key, c.req.raw.body, {
+      httpMetadata: { contentType: 'application/vnd.android.package-archive' },
+    })
+  } catch (err) {
+    await releaseStatement(c.env.DB, c.req.param('id')).run()
+    throw err
+  }
   return c.json({ ok: true })
 })
 
@@ -177,6 +207,7 @@ builds.post('/uploads/:id/finalize', async (c) => {
   const reject = async (status: 409 | 422, code: string, message: string) => {
     await c.env.BUILDS.delete(p.key)
     await c.env.KV.delete(`upload:${c.req.param('id')}`)
+    await releaseStatement(db, c.req.param('id')).run()
     return new ApiError(status, code, message)
   }
   if (head.size !== p.size || head.size > MAX_APK_BYTES) {
@@ -238,6 +269,7 @@ builds.post('/uploads/:id/finalize', async (c) => {
           actor.tokenId,
           now,
         ),
+      releaseStatement(db, id), // the build row counts the space from here
       auditStatement(db, {
         action: 'build.upload',
         companyId: actor.companyId,
@@ -267,6 +299,22 @@ builds.post('/uploads/:id/finalize', async (c) => {
   if (old.length) {
     await c.env.BUILDS.delete(old.map((o) => o.r2_key))
     await db.batch(old.map((o) => db.prepare('DELETE FROM builds WHERE id = ?').bind(o.id)))
+  }
+
+  // Mail trouble must never fail an upload. The allowance is taken now, the sending happens after the reply.
+  try {
+    const send = await prepareBuildEmails(c.env, {
+      id,
+      appId: p.appId,
+      companyId: actor.companyId,
+      versionName: info.versionName,
+      versionCode: info.versionCode,
+      notes,
+      origin: new URL(c.req.url).origin,
+    })
+    if (send) await inBackground(c, send().catch(console.error))
+  } catch (err) {
+    console.error(err)
   }
 
   return c.json({ id, ...info, size: head.size, notes, tags, channel, source }, 201)

@@ -8,6 +8,7 @@ import { tokenCheck, tokens } from './routes/tokens'
 import { company } from './routes/company'
 import { apps, publicApps } from './routes/apps'
 import { builds } from './routes/builds'
+import { unsubscribe } from './routes/unsubscribe'
 import { cleanup } from './lib/cleanup'
 
 const MAX_JSON_BYTES = 64 * 1024
@@ -19,7 +20,10 @@ app.use(secureHeaders())
 // on a cross-site write, so one that isn't ours is refused. Requests without Origin (CI, curl) pass.
 app.use(async (c, next) => {
   const origin = c.req.header('Origin')
-  if (origin && !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && origin !== new URL(c.req.url).origin) {
+  const url = new URL(c.req.url)
+  // Unsubscribe needs no cookie (its token is the permission), and its page's form may send "Origin: null".
+  const foreign = origin && origin !== url.origin && url.pathname !== '/api/unsubscribe'
+  if (foreign && !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
     throw new ApiError(403, 'cross_origin', 'Cross-site requests are not allowed.')
   }
   await next()
@@ -44,6 +48,7 @@ app.route('/token-check', tokenCheck)
 app.route('/apps', apps)
 app.route('/public/apps', publicApps)
 app.route('/v1', builds)
+app.route('/unsubscribe', unsubscribe)
 
 app.notFound((c) => c.json({ error: 'not_found', message: 'Not found.' }, 404))
 app.onError((err, c) => {

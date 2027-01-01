@@ -58,6 +58,21 @@ printed in the `npm run dev` console. For production:
 2. Create an API key (SMTP & API > API keys).
 3. Set `MAIL_FROM` in `wrangler.jsonc` vars to the verified sender, and run `npx wrangler secret put BREVO_API_KEY`.
 
+## Build emails
+
+A new build is emailed to the app's invited testers (never to visitors of a public app), once per build.
+Owners and admins can turn it off per app (Edit on the Apps screen); every email has a link that stops it for
+that tester and app, without signing in. To stay inside Brevo's free 300 a day the caps are 40 per build, 100
+per company per day and 200 per day for all companies, set in `worker/lib/limits.ts`. The build list says how
+many testers were skipped. A failed email is logged, not retried.
+
+## Storage
+
+Each company can keep 1 GB of builds, and all companies together 8 GB (inside R2's free 10 GB; both in
+`worker/lib/limits.ts`). The Builds screen shows the usage. An upload that would go over is refused at step 1,
+before any file is sent; uploads in progress count too, and are freed when they fail or expire. Icons are not
+counted.
+
 ## Google sign-in
 
 Optional; the button is hidden until a client ID is set.
@@ -83,6 +98,7 @@ An existing account with the same email is signed in; the email still has to be 
   and app, token and icon creation. They are soft limits (KV is eventually consistent).
 - Audit log: sign-up, sign-in (and failures), token create/revoke, app create/update/archive, uploads, invites.
 - A daily cron (`triggers.crons`) deletes expired sessions and R2 uploads that were started but never finalized.
+- Unsubscribe links carry a random 256-bit token that can only stop one tester's build emails for one app.
 
 ## Access tokens
 

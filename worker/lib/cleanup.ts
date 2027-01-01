@@ -1,4 +1,5 @@
 import type { Env } from '../env'
+import { releaseExpired } from './quota'
 
 const ORPHAN_AGE_MS = 2 * 60 * 60 * 1000 // upload URLs live 1 hour, so anything older than 2 is abandoned
 const MAX_LISTED = 5000
@@ -14,6 +15,7 @@ export async function cleanup(env: Env, now = Date.now()) {
     env.DB.prepare('DELETE FROM email_verifications WHERE expires_at < ?').bind(now),
     env.DB.prepare('DELETE FROM password_resets WHERE expires_at < ?').bind(now),
   ])
+  await releaseExpired(env, now)
   let cursor: string | undefined
   let seen = 0
   do {

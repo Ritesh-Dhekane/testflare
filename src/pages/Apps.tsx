@@ -10,6 +10,7 @@ export interface AppRow {
   description: string | null
   visibility: 'public' | 'testers'
   keepBuilds: number
+  emailBuilds: number
   hasIcon: number
   archivedAt: number | null
 }
@@ -93,6 +94,7 @@ function AppItem({ app, canManage, reload }: { app: AppRow; canManage: boolean; 
         description: f.get('description'),
         visibility: f.get('visibility'),
         keepBuilds: Number(f.get('keepBuilds')),
+        emailBuilds: f.get('emailBuilds') !== null,
       }),
     )
   }
@@ -152,6 +154,10 @@ function AppItem({ app, canManage, reload }: { app: AppRow; canManage: boolean; 
             defaultValue={app.keepBuilds}
             aria-label="Builds to keep"
           />
+          <label>
+            <input name="emailBuilds" type="checkbox" defaultChecked={!!app.emailBuilds} /> Email testers
+            about new builds
+          </label>
           <button className="primary">Save</button>
         </form>
       )}
