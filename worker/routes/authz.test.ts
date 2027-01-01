@@ -81,7 +81,7 @@ const code = async (r: Response) => ((await r.json()) as { error?: string }).err
 
 beforeAll(async () => {
   const proxy = await getPlatformProxy<Env>({ configPath: 'wrangler.jsonc', persist: false })
-  env = proxy.env
+  env = { ...proxy.env, TURNSTILE_SECRET: 'test-secret' } // not in .dev.vars on GitHub
   dispose = proxy.dispose
   const files = import.meta.glob<string>('../../migrations/*.sql', {
     query: '?raw',
