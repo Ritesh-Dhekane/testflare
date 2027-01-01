@@ -575,3 +575,24 @@ table.activity td {
     grid-template-columns: 2fr 1fr;
   }
 }
+
+/* Zoomed-in and short windows */
+select {
+  min-width: 0;
+  max-width: 100%;
+}
+.topbar {
+  gap: 12px;
+}
+@media (max-width: 640px) {
+  .nav a {
+    min-width: 0;
+    padding-inline: 2px;
+  }
+}
+@media (max-height: 340px) {
+  /* A fixed bottom bar would cover a third of the window. */
+  .nav {
+    position: static;
+  }
+}
