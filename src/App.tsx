@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Navigate, Route, Routes, useSearchParams } from 'react-router'
+import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router'
 import { api, nextPath, type Me } from './api'
 import AppPage from './pages/AppPage'
 import AuthForm from './pages/AuthForm'
 import Dashboard from './pages/Dashboard'
+import Docs from './pages/Docs'
 import ForgotPassword from './pages/ForgotPassword'
 import Join from './pages/Join'
+import Landing from './pages/Landing'
 import ResetPassword from './pages/ResetPassword'
 import Verify from './pages/Verify'
 
@@ -27,10 +29,12 @@ function useMe() {
 export default function App() {
   const { me, refresh } = useMe()
   const [params] = useSearchParams()
+  const { pathname } = useLocation()
   if (me === undefined) return <div className="loading" aria-busy="true" />
   const after = nextPath(params)
   return (
     <Routes>
+      <Route path="/docs" element={<Docs signedIn={!!me} />} />
       <Route path="/a/:slug" element={<AppPage me={me} />} />
       <Route
         path="/signup"
@@ -59,7 +63,11 @@ export default function App() {
         path="/*"
         element={
           !me ? (
-            <Navigate to="/signin" replace />
+            pathname === '/' ? (
+              <Landing />
+            ) : (
+              <Navigate to="/signin" replace />
+            )
           ) : !me.user.emailVerified ? (
             <Navigate to="/verify" replace />
           ) : (

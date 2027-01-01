@@ -6,7 +6,8 @@
   --muted: #5d6470;
   --line: #e2e5ea;
   --accent: #f38020; /* flare orange */
-  --accent-ink: #ffffff;
+  --accent-ink: #14161a; /* dark on orange: white was below 4.5:1 */
+  --link: #a34b00;
   --ok: #1a7f4b;
   --warn: #a15c00;
   --danger: #c2261d;
@@ -25,6 +26,7 @@
     --text: #eef0f3;
     --muted: #9aa2ae;
     --line: #2a2f38;
+    --link: #f38020;
     --ok: #4cc38a;
     --warn: #f0b35a;
     --danger: #ff6b61;
@@ -40,7 +42,7 @@ body {
   line-height: 1.5;
 }
 a {
-  color: var(--accent);
+  color: var(--link);
 }
 h1 {
   font-size: 1.5rem;
@@ -115,7 +117,7 @@ input {
   padding: 0;
 }
 input:focus {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--link);
   outline-offset: 1px;
 }
 .hint {
@@ -149,7 +151,7 @@ button.primary:disabled {
 button.link {
   background: none;
   border: 0;
-  color: var(--accent);
+  color: var(--link);
   padding: 0 0 0 12px;
 }
 .error {
@@ -232,7 +234,7 @@ button.link {
 }
 label.link {
   display: inline;
-  color: var(--accent);
+  color: var(--link);
   font-weight: 400;
   padding-left: 12px;
   cursor: pointer;
@@ -397,6 +399,7 @@ a.button.primary {
   --text: #eef0f3;
   --muted: #9aa2ae;
   --line: #2a2f38;
+  --link: #f38020;
   --ok: #4cc38a;
   --warn: #f0b35a;
   --danger: #ff6b61;
@@ -509,4 +512,66 @@ table.activity td {
 .tab[aria-selected='true'] {
   border-color: currentColor;
   font-weight: 600;
+}
+
+/* Landing and docs */
+.site-head {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.site-head nav {
+  display: flex;
+  gap: 16px;
+}
+.page {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 32px 16px 48px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 32px;
+}
+.page.docs {
+  max-width: 720px;
+}
+.page h1 {
+  font-size: clamp(1.7rem, 5vw, 2.4rem);
+  line-height: 1.2;
+}
+.page section {
+  scroll-margin-top: 16px;
+}
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+}
+.steps {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+.shots {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+.shots figure {
+  margin: 0;
+}
+.shots img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+@media (min-width: 800px) {
+  .shots {
+    grid-template-columns: 2fr 1fr;
+  }
 }

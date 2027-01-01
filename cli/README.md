@@ -4,11 +4,13 @@ Upload an APK to TestFlare from your terminal or CI. Needs Node 20 or newer. No 
 
 ## Install
 
-```
-npm install --global testflare-cli
-```
+It is not on npm yet, so do not run `npm install testflare-cli`: any package with that name is not from this
+project. Run it from a checkout of this repository, and read `testflare` in the examples below as
+`node cli/bin/testflare.mjs`:
 
-Or run it without installing: `npx testflare-cli upload ...`
+```
+node cli/bin/testflare.mjs upload app-release.apk --app my-app
+```
 
 ## Setup
 

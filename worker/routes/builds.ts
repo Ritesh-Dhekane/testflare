@@ -49,8 +49,15 @@ async function pending(c: Context<AppEnv>) {
   if (!p || p.companyId !== actor.companyId || !tokenAllowsApp(actor.appScope, p.appId)) {
     throw new ApiError(404, 'upload_not_found', 'Upload not found or expired. Start a new upload.')
   }
+  // KV can still return a finished upload for a while. D1 is current: a published file is never written
+  // again or removed by a repeated PUT or finalize.
+  if (await published(c)) throw alreadyFinalized()
   return p
 }
+
+const published = (c: Context<AppEnv>) =>
+  c.env.DB.prepare('SELECT 1 FROM builds WHERE id = ?').bind(c.req.param('id')).first()
+const alreadyFinalized = () => new ApiError(409, 'already_finalized', 'This upload is already finished.')
 
 const invalidChannel = () => new ApiError(400, 'invalid_channel', 'Channel is dev, qa or release.')
 const isChannel = (value: unknown): value is Channel => CHANNELS.includes(value as Channel)
@@ -242,6 +249,8 @@ builds.post('/uploads/:id/finalize', async (c) => {
   } catch (err) {
     // Two uploads of the same version racing each other: the unique (app, versionCode) key decides.
     if (String(err).includes('UNIQUE')) {
+      // The same upload finalized twice at once: the file now belongs to the published build.
+      if (await published(c)) throw alreadyFinalized()
       throw await reject(409, 'version_exists', `Version code ${info.versionCode} was already uploaded.`)
     }
     throw err

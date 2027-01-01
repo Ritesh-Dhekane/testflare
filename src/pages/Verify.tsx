@@ -6,7 +6,7 @@ import { api, ApiError, type Me } from '../api'
 export default function Verify({ me, onDone }: { me: Me | null; onDone: () => void | Promise<void> }) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const token = params.get('token')
+  const token = me && params.get('token') // the link works only for the signed-in owner of the account
   const [error, setError] = useState<string | null>(null)
   const [info, setInfo] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -74,7 +74,8 @@ export default function Verify({ me, onDone }: { me: Me | null; onDone: () => vo
           </>
         ) : (
           <p className="muted">
-            <Link to="/signin">Sign in</Link> to verify your email.
+            <Link to="/signin">Sign in</Link> to verify your email, then type the code we sent or open the
+            link again. If you did not create this account, ignore the email.
           </p>
         )}
         {info && <p className="muted">{info}</p>}

@@ -209,9 +209,9 @@ auth.post('/verify/code', requireUser, async (c) => {
   return c.json({ ok: true })
 })
 
-auth.post('/verify/link', async (c) => {
+auth.post('/verify/link', requireUser, async (c) => {
   await rateLimit(c.env.KV, `verify-link:${clientIp(c)}`, 20, 15 * 60)
   const body = await readJson(c)
-  await verifyLink(c.env.DB, body.token)
+  await verifyLink(c.env.DB, c.get('user').id, body.token)
   return c.json({ ok: true })
 })

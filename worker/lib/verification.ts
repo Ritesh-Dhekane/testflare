@@ -63,9 +63,9 @@ export async function sendVerification(c: Context<AppEnv>, user: { id: string; e
 <h2>Verify your email</h2>
 <p>Enter this code in TestFlare:</p>
 <p style="font-size:32px;letter-spacing:6px;font-weight:700">${code}</p>
-<p>Or <a href="${link}">verify with one click</a>. Both expire in 15 minutes.</p>
+<p>Or <a href="${link}">verify with one click</a> in the browser where you signed up. Both expire in 15 minutes. If you did not sign up, ignore this email.</p>
 <p style="color:#666;font-size:13px">If you didn't create a TestFlare account, ignore this email.</p></div>`,
-    `Your TestFlare verification code is ${code}.\nOr open ${link}\nBoth expire in 15 minutes.`,
+    `Your TestFlare verification code is ${code}.\nOr open ${link}\nBoth expire in 15 minutes. If you did not sign up, ignore this email.`,
   )
 }
 
@@ -94,8 +94,11 @@ export async function verifyCode(db: D1Database, userId: string, code: unknown) 
   await markVerified(db, userId)
 }
 
-/** Checks the token from the emailed link (no session needed, the token is the proof). */
-export async function verifyLink(db: D1Database, token: unknown) {
+/**
+ * Checks the token from the emailed link. Only for the signed-in owner of the account: a link that worked
+ * for anyone would let a person sign up with someone else's address and have them confirm it by one click.
+ */
+export async function verifyLink(db: D1Database, userId: string, token: unknown) {
   if (typeof token !== 'string' || token.length < 20 || token.length > 100) {
     throw new ApiError(400, 'invalid_link', 'This verification link is not valid.')
   }
@@ -103,10 +106,9 @@ export async function verifyLink(db: D1Database, token: unknown) {
     .prepare('SELECT user_id, attempts, expires_at FROM email_verifications WHERE link_token_hash = ?')
     .bind(await sha256(token))
     .first<{ user_id: string; attempts: number; expires_at: number }>()
-  if (!row)
+  if (!row || row.user_id !== userId)
     throw new ApiError(400, 'invalid_link', 'This verification link is not valid or was already used.')
   if (row.expires_at <= Date.now())
     throw new ApiError(400, 'code_unusable', 'This link has expired. Request a new one.')
-  await markVerified(db, row.user_id)
-  return row.user_id
+  await markVerified(db, userId)
 }
